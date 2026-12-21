@@ -93,22 +93,21 @@ final class CronExecutor {
         maxRounds: Int = 10
     ) async -> Bool {
         let promptBuilder = PromptBuilder()
-        let contextManager = ContextManager()
         let fnRouter = FunctionCallRouter(agent: agent, modelContext: context, sessionId: session.id)
         let caps = router.primaryModelCapabilities(for: agent)
 
         for _ in 0..<maxRounds {
             let promptSections = promptBuilder.systemPromptSections(for: agent, isSubAgent: agent.parentAgent != nil)
             let systemPrompt = promptSections.map(\.text).joined(separator: "\n\n---\n\n")
-            var messages = contextManager.buildContextWindow(session: session, systemPrompt: systemPrompt)
-            ChatViewModel.stripUnsupportedModalities(from: &messages, capabilities: caps)
 
             let toolDefs = ToolDefinitions.tools(for: agent, supportsVision: caps.supportsVision)
 
             do {
                 let (response, _, capabilities) = try await router.chatCompletionWithFailover(
                     agent: agent,
-                    messages: messages,
+                    messages: { settings in
+                        ChatViewModel.prepareContext(for: settings, session: session, systemPrompt: systemPrompt).messages
+                    },
                     tools: toolDefs
                 )
                 TokenStatistics.recordPerTurnOverhead(

@@ -39,6 +39,7 @@ final class ChatViewModel {
         }
     }
     var activeModelName: String?
+    private(set) var lastRequestSettings: ModelRequestSettings?
 
     /// True when the last generation ended with an error or was cancelled,
     /// allowing the user to retry without typing a new message.
@@ -928,7 +929,6 @@ final class ChatViewModel {
         do {
             let router = ModelRouter(modelContext: modelContext)
             let promptBuilder = PromptBuilder()
-            let contextManager = ContextManager()
 
             // Compress BEFORE building context so the LLM always gets a
             // right-sized window instead of a bloated or empty one.
@@ -955,28 +955,23 @@ final class ChatViewModel {
                 activatedSkillSlugs: session.activatedSkillSlugs
             )
             let systemPrompt = promptSections.map(\.text).joined(separator: "\n\n---\n\n")
-            var contextMessages = contextManager.buildContextWindow(
-                session: session,
-                systemPrompt: systemPrompt
-            )
+
+            // Keep the synthetic continuation out of persisted chat history.
+            var additionalMessages: [LLMChatMessage] = []
             if let continuation {
-                // The continuation instruction is request-local: keeping it out
-                // of persisted chat history avoids showing a synthetic user turn.
-                contextMessages.append(.assistant(
+                additionalMessages.append(.assistant(
                     continuation.content,
                     reasoningContent: continuation.thinking.isEmpty ? nil : continuation.thinking,
                     thinkingSignature: continuation.thinkingSignature
                 ))
-                contextMessages.append(.user(Self.outputContinuationPrompt))
+                additionalMessages.append(.user(Self.outputContinuationPrompt))
             }
 
-            let chain = router.resolveProviderChainWithModels(for: agent)
-            var supportsVision = false
-            if let primary = chain.first {
-                let effectiveModel = primary.modelName ?? primary.provider.modelName
-                let caps = primary.provider.capabilities(for: effectiveModel)
-                supportsVision = caps.supportsVision
-                let stripped = Self.stripUnsupportedModalities(from: &contextMessages, capabilities: caps)
+            func contextMessages(for settings: ModelRequestSettings) -> [LLMChatMessage] {
+                let (messages, stripped) = Self.prepareContext(
+                    for: settings, session: session, systemPrompt: systemPrompt, additionalMessages: additionalMessages
+                )
+                let effectiveModel = settings.model
                 if stripped.total > 0 {
                     if stripped.videos > 0 && stripped.images == 0 {
                         modalityWarning = "\(stripped.videos) video(s) removed — \(effectiveModel) does not support video input."
@@ -988,13 +983,15 @@ final class ChatViewModel {
                 } else {
                     modalityWarning = nil
                 }
-                if !caps.supportsToolUse {
+                if !settings.capabilities.supportsToolUse {
                     toolUseWarning = L10n.Chat.toolUseUnsupported(effectiveModel)
                 } else {
                     toolUseWarning = nil
                 }
+                return messages
             }
 
+            let supportsVision = router.primaryModelCapabilities(for: agent).supportsVision
             let toolDefs = ToolDefinitions.tools(for: agent, supportsVision: supportsVision)
 
             var fullContent = continuation?.content ?? ""
@@ -1012,17 +1009,18 @@ final class ChatViewModel {
                 Self.streamingRelays[session.id]?.send(content: fullContent, thinking: fullThinking)
             }
 
-            let (stream, providerName, capabilities, cancelStream) = try await router.chatCompletionStreamWithFailover(
+            let (stream, providerName, settings, cancelStream) = try await router.chatCompletionStreamWithFailover(
                 agent: agent,
-                messages: contextMessages,
+                messages: contextMessages(for:),
                 tools: toolDefs
             )
             streamCancelAction = cancelStream
             Self.activeStreamCancels[session.id] = cancelStream
             activeModelName = providerName
+            lastRequestSettings = settings
             TokenStatistics.recordPerTurnOverhead(
                 on: session, promptSections: promptSections, systemPrompt: systemPrompt,
-                tools: capabilities.supportsToolUse ? toolDefs : []
+                tools: settings.capabilities.supportsToolUse ? toolDefs : []
             )
 
             var lastPersistTime = Date.distantPast
@@ -1997,7 +1995,20 @@ final class ChatViewModel {
         return results
     }
 
-    // MARK: - Modality Stripping
+    // MARK: - Model-specific context
+
+    /// Interactive chat, sub-agents and scheduled jobs all rebuild history
+    /// from the session for the actual model selected on this attempt.
+    static func prepareContext(
+        for settings: ModelRequestSettings, session: Session, systemPrompt: String,
+        additionalMessages: [LLMChatMessage] = []
+    ) -> (messages: [LLMChatMessage], stripped: StrippedModalities) {
+        let manager = ContextManager(maxContextTokens: settings.inputBudget)
+        var messages = manager.buildContextWindow(session: session, systemPrompt: systemPrompt)
+        messages.append(contentsOf: additionalMessages)
+        let stripped = stripUnsupportedModalities(from: &messages, capabilities: settings.capabilities)
+        return (messages, stripped)
+    }
 
     /// Result of modality stripping — counts by media type.
     struct StrippedModalities {

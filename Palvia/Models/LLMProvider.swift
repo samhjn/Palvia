@@ -327,35 +327,27 @@ enum ClaudeModelInfo {
     case opus45
     case other
 
-    static func classify(_ model: String) -> ClaudeModelInfo {
-        let name = model.split(separator: "/").last.map { String($0).lowercased() } ?? model.lowercased()
-        guard name.hasPrefix("claude") else { return .other }
+    /// Accept dotted and dashed versions, including provider prefixes and dated snapshots.
+    static func version(of model: String) -> (variant: String, major: Int, minor: Int)? {
+        let name = model.lowercased().split(separator: "/").last ?? ""
+        let parts = name.split(whereSeparator: { $0 == "-" || $0 == "." || $0 == ":" })
+        guard parts.count >= 3, parts[0] == "claude", ["opus", "sonnet", "haiku"].contains(parts[1]),
+              let major = Int(parts[2]), major >= 4 else { return nil }
+        // A date directly following the major version is not a minor version.
+        let minor = parts.count > 3 && parts[3].count < 3 ? Int(parts[3]) ?? 0 : 0
+        return (String(parts[1]), major, minor)
+    }
 
-        // New naming: claude-{variant}-{major}-{minor}, e.g. claude-opus-4-7
-        for variant in ["opus", "sonnet", "haiku"] {
-            let prefix = "claude-\(variant)-"
-            guard name.hasPrefix(prefix) else { continue }
-            let rest = name.dropFirst(prefix.count)
-            // Parse leading "<major>-<minor>" or "<major>.<minor>" or just "<major>".
-            guard let major = rest.first?.wholeNumberValue, major >= 4 else { return .other }
-            // Find the minor digit (skip the major + separator).
-            let afterMajor = rest.dropFirst()
-            let minor: Int?
-            if let sep = afterMajor.first, sep == "-" || sep == "." {
-                minor = afterMajor.dropFirst().first?.wholeNumberValue
-            } else {
-                minor = 0
-            }
-            switch (variant, major, minor ?? 0) {
-            case ("opus", 4, let m) where m >= 7: return .opus47OrLater
-            case ("opus", let M, _) where M >= 5: return .opus47OrLater
-            case ("opus", 4, 6): return .opus46
-            case ("opus", 4, 5): return .opus45
-            case ("sonnet", 4, let m) where m >= 6: return .sonnet46
-            default: return .other
-            }
+    static func classify(_ model: String) -> ClaudeModelInfo {
+        guard let version = version(of: model) else { return .other }
+        switch version {
+        case ("opus", 4, let m) where m >= 7: return .opus47OrLater
+        case ("opus", let M, _) where M >= 5: return .opus47OrLater
+        case ("opus", 4, 6): return .opus46
+        case ("opus", 4, 5): return .opus45
+        case ("sonnet", 4, let m) where m >= 6: return .sonnet46
+        default: return .other
         }
-        return .other
     }
 
     var thinkingStrategy: AnthropicThinkingStrategy {
@@ -429,8 +421,21 @@ struct ModelCapabilities: Codable, Equatable {
     var thinkingLevel: ThinkingLevel = .off
     /// Per-model max output tokens override. `nil` = use provider default.
     var maxTokens: Int? = nil
+    /// Local input context budget. A missing value follows the provider.
+    var maxContextTokens: Int? = nil
     /// Per-model temperature override. `nil` = use provider default.
     var temperature: Double? = nil
+    /// A model may explicitly opt out of the parameter, even on a custom gateway.
+    var omitTemperature = false
+    /// Imported capability metadata is independent of user overrides.
+    var supportsTemperature: Bool?
+    var catalogLimits: CatalogLimits?
+
+    struct CatalogLimits: Codable, Equatable {
+        let context: Int?
+        var input: Int? = nil
+        let output: Int?
+    }
 
     /// Backward-compatible computed property.
     var supportsImageGeneration: Bool {
@@ -444,7 +449,8 @@ struct ModelCapabilities: Codable, Equatable {
         case supportsVision, supportsToolUse, imageGenerationMode, supportsVideoInput
         case supportsVideoGeneration
         case supportsReasoning, thinkingLevel
-        case maxTokens, temperature
+        case maxTokens, maxContextTokens, temperature
+        case omitTemperature, supportsTemperature, catalogLimits
         case _legacyImageGen = "supportsImageGeneration"
         case _legacyVideoGenMode = "videoGenerationMode"
     }
@@ -453,7 +459,7 @@ struct ModelCapabilities: Codable, Equatable {
          imageGenerationMode: ImageGenMode = .none, supportsVideoInput: Bool = false,
          supportsVideoGeneration: Bool = false,
          supportsReasoning: Bool = false, thinkingLevel: ThinkingLevel = .off,
-         maxTokens: Int? = nil, temperature: Double? = nil) {
+         maxTokens: Int? = nil, maxContextTokens: Int? = nil, temperature: Double? = nil) {
         self.supportsVision = supportsVision
         self.supportsToolUse = supportsToolUse
         self.imageGenerationMode = imageGenerationMode
@@ -462,6 +468,7 @@ struct ModelCapabilities: Codable, Equatable {
         self.supportsReasoning = supportsReasoning
         self.thinkingLevel = thinkingLevel
         self.maxTokens = maxTokens
+        self.maxContextTokens = maxContextTokens
         self.temperature = temperature
     }
 
@@ -504,7 +511,11 @@ struct ModelCapabilities: Codable, Equatable {
             thinkingLevel = supportsReasoning ? .medium : .off
         }
         maxTokens = try c.decodeIfPresent(Int.self, forKey: .maxTokens)
+        maxContextTokens = try c.decodeIfPresent(Int.self, forKey: .maxContextTokens)
         temperature = try c.decodeIfPresent(Double.self, forKey: .temperature)
+        omitTemperature = try c.decodeIfPresent(Bool.self, forKey: .omitTemperature) ?? false
+        supportsTemperature = try c.decodeIfPresent(Bool.self, forKey: .supportsTemperature)
+        catalogLimits = try c.decodeIfPresent(CatalogLimits.self, forKey: .catalogLimits)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -517,7 +528,11 @@ struct ModelCapabilities: Codable, Equatable {
         try container.encode(supportsReasoning, forKey: .supportsReasoning)
         try container.encode(thinkingLevel, forKey: .thinkingLevel)
         try container.encodeIfPresent(maxTokens, forKey: .maxTokens)
+        try container.encodeIfPresent(maxContextTokens, forKey: .maxContextTokens)
         try container.encodeIfPresent(temperature, forKey: .temperature)
+        if omitTemperature { try container.encode(true, forKey: .omitTemperature) }
+        try container.encodeIfPresent(supportsTemperature, forKey: .supportsTemperature)
+        try container.encodeIfPresent(catalogLimits, forKey: .catalogLimits)
     }
 
     /// Infer default capabilities from a model name.
@@ -772,6 +787,8 @@ final class LLMProvider {
     var modelName: String = ""
     var isDefault: Bool = false
     var maxTokens: Int = 4096
+    /// Nil keeps the original context budget for existing providers.
+    var maxContextTokens: Int? = nil
     var temperature: Double = 0.7
     var createdAt: Date = Date()
 
@@ -916,6 +933,7 @@ final class LLMProvider {
         modelName: String = "gpt-5.4",
         isDefault: Bool = false,
         maxTokens: Int = 4096,
+        maxContextTokens: Int? = nil,
         temperature: Double = 0.7
     ) {
         self.id = UUID()
@@ -925,6 +943,7 @@ final class LLMProvider {
         self.modelName = modelName
         self.isDefault = isDefault
         self.maxTokens = maxTokens
+        self.maxContextTokens = maxContextTokens
         self.temperature = temperature
         self.createdAt = Date()
         self.enabledModelsRaw = nil

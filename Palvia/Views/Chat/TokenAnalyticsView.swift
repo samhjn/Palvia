@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A sheet presenting aggregated token usage for a chat session: vendor-billed
 /// input/output/cache counts plus a local estimate of context composition by
-/// role and current context-window utilisation.
+/// role and progress toward automatic compression.
 struct TokenAnalyticsView: View {
     let stats: TokenStatistics
     @Environment(\.dismiss) private var dismiss
@@ -175,20 +175,13 @@ struct TokenAnalyticsView: View {
         }
     }
 
-    // MARK: - Context window
+    // MARK: - Automatic compression
 
     private var contextSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(L10n.TokenStats.activeContext)
-                    Spacer()
-                    Text(L10n.Chat.tokenUsage(active: TokenStatistics.format(stats.activeContextTokens),
-                                              threshold: TokenStatistics.format(stats.contextThreshold)))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .font(.subheadline)
+                plainRow(label: L10n.TokenStats.activeContext, value: stats.activeContextTokens.formatted())
+                plainRow(label: L10n.ModelConfig.compressionThreshold, value: stats.contextThreshold.formatted())
 
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -209,8 +202,9 @@ struct TokenAnalyticsView: View {
                         tint: .teal)
             }
         } header: {
-            Text(L10n.TokenStats.sectionContext)
+            Text(L10n.ModelConfig.contextCompression)
         } footer: {
+            Text(L10n.ModelConfig.compressionFooter)
             if stats.isCompressed {
                 Text(L10n.TokenStats.compressedNote(stats.compressedMessageCount))
             }

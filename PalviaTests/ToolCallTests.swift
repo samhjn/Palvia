@@ -1190,14 +1190,12 @@ final class AnthropicEffortRequestTests: XCTestCase {
     }
 
     private func encodeBody(model: String, level: ThinkingLevel, maxTokens: Int = 4096) throws -> [String: Any] {
-        let request = try makeAdapter().buildChatRequest(
-            model: model,
+        let request = try makeAdapter().buildRequest(
+            settings: ModelRequestSettings(model: model, apiStyle: .anthropic, capabilities: .default,
+                                           providerOutput: maxTokens, providerTemperature: 0.7, overrides: .init(thinking: level)),
             messages: [.user("Hi")],
             tools: nil,
-            maxTokens: maxTokens,
-            temperature: 0.7,
-            capabilities: .default,
-            thinkingLevel: level
+            stream: false
         )
         let body = try XCTUnwrap(request.httpBody)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
@@ -1212,7 +1210,7 @@ final class AnthropicEffortRequestTests: XCTestCase {
         XCTAssertNil(thinking["budget_tokens"])
         let cfg = try XCTUnwrap(dict["output_config"] as? [String: Any])
         XCTAssertEqual(cfg["effort"] as? String, "high")
-        XCTAssertEqual(dict["temperature"] as? Double, 1.0, "thinking on requires temp == 1.0")
+        XCTAssertNil(dict["temperature"], "Opus 4.7 does not accept configurable temperature")
     }
 
     // xhigh on Opus 4.7 passes through verbatim and bumps max_tokens to 64k.
@@ -1288,14 +1286,12 @@ final class OpenAIDeepSeekEffortTests: XCTestCase {
     }
 
     private func encodeBody(model: String, level: ThinkingLevel) throws -> [String: Any] {
-        let request = try makeAdapter().buildChatRequest(
-            model: model,
+        let request = try makeAdapter().buildRequest(
+            settings: ModelRequestSettings(model: model, apiStyle: .openAI, capabilities: .default,
+                                           providerOutput: 1024, providerTemperature: 0.7, overrides: .init(thinking: level)),
             messages: [.user("Hi")],
             tools: nil,
-            maxTokens: 1024,
-            temperature: 0.7,
-            capabilities: .default,
-            thinkingLevel: level
+            stream: false
         )
         let body = try XCTUnwrap(request.httpBody)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])

@@ -26,6 +26,7 @@
 "common.create" = "创建";
 "common.edit" = "编辑";
 "common.done" = "完成";
+"common.clear" = "清空";
 "common.copy" = "复制";
 "common.copied" = "已复制";
 "common.dismiss" = "关闭";
@@ -65,7 +66,7 @@
 "chat.noCompressModel" = "没有可用的模型来执行压缩";
 "chat.sessionBlocked" = "「%@」正在处理中，同一智能体同时只允许一个活跃会话。";
 "chat.compressionInfo" = "上下文 ≈%@ / %@ | %d 条消息（%d 条已压缩）";
-"chat.tokenUsage" = "%@ / %@ tokens";
+"chat.tokenUsage" = "上下文 %@ / 压缩阈值 %@ Token";
 "chat.messageStats" = "%d 条消息（%d 条已压缩）";
 "chat.pendingCompression" = "压缩 %d 条消息";
 "chat.compressedBadge" = "%d 条已压缩";
@@ -113,7 +114,6 @@
 "tokenStats.title" = "Token 用量分析";
 "tokenStats.sectionBilled" = "实际用量";
 "tokenStats.sectionComposition" = "上下文组成";
-"tokenStats.sectionContext" = "上下文窗口";
 "tokenStats.input" = "输入";
 "tokenStats.output" = "输出";
 "tokenStats.total" = "总计";
@@ -126,9 +126,9 @@
 "tokenStats.roleAssistant" = "助手";
 "tokenStats.roleTool" = "工具";
 "tokenStats.estimatedTotal" = "估算总计";
-"tokenStats.activeContext" = "当前上下文";
+"tokenStats.activeContext" = "当前上下文（估算 Token 数）";
 "tokenStats.messages" = "%d 条消息";
-"tokenStats.billedNote" = "服务商上报的实际用量，已累计该回合的每次 API 调用（含工具轮次）。";
+"tokenStats.billedNote" = "按服务商上报的数据累计本次会话的所有请求，含工具调用和续写。输入是模型收到的内容，输出是模型生成的内容。";
 "tokenStats.estimatedNote" = "由本地分词器估算，仅供参考。";
 "tokenStats.noUsage" = "暂无用量数据。发送消息后，这里会显示服务商返回的 Token 统计。";
 "tokenStats.sectionEstimatedUsage" = "本地用量估算";
@@ -203,6 +203,31 @@
 // MARK: - Model Config
 "modelConfig.title" = "模型配置";
 "modelConfig.globalDefault" = "全局默认";
+"request.title" = "生效配置";
+"request.next" = "下次请求";
+"request.last" = "上次请求";
+"request.app" = "应用默认值";
+"request.provider" = "服务商默认值";
+"request.model" = "模型设置";
+"request.agent" = "智能体设置";
+"request.thinking" = "思考模式调整";
+"request.unsupported" = "该模型不支持";
+"request.noTemperature" = "models.dev 标注为不支持";
+"request.temperature" = "温度";
+"request.custom" = "自定义";
+"request.omit" = "不发送";
+"request.omitted" = "不发送";
+"request.apiDefault" = "由接口决定";
+"request.context" = "上下文容量";
+"request.input" = "最大输入";
+"request.output" = "最大输出";
+"request.reference" = "models.dev 容量参考";
+"request.beforeAgent" = "这里显示模型的默认参数。智能体可以单独修改其中任意一项。";
+"request.followModel" = "跟随模型";
+"request.applyValue" = "应用数值";
+"request.agentNote" = "点按参数可单独修改。更改仅用于此智能体的主模型和备用模型。选择“跟随模型”可恢复该项默认值。";
+"request.sourceNote" = "按顺序尝试主模型和备用模型。每一项下方标明设置来源，输入预算按本地估算。";
+
 "modelConfig.primaryModel" = "主模型";
 "modelConfig.primaryModelFooter" = "此智能体对话使用的主要模型。";
 "modelConfig.noFallback" = "未配置备用模型";
@@ -213,21 +238,16 @@
 "modelConfig.subAgentModel" = "子智能体模型";
 "modelConfig.subAgentDefault" = "子智能体默认";
 "modelConfig.subAgentFooter" = "此智能体创建的子智能体的默认模型。";
-"modelConfig.compressionThreshold" = "压缩阈值（tokens）";
-"modelConfig.defaultThreshold" = "默认（%d）";
+"modelConfig.compressionThreshold" = "压缩阈值";
+"modelConfig.minimumThreshold" = "请输入不小于 %@ 的整数。";
 "modelConfig.systemDefault" = "0 = 系统默认";
 "modelConfig.resetDefault" = "恢复默认";
-"modelConfig.contextCompression" = "上下文压缩";
-"modelConfig.compressionFooter" = "当会话的累计 token 超过此阈值时，自动压缩旧消息为摘要。调高可保留更多原始上下文，但会增加 API 开销。";
-"modelConfig.noToolUse" = "%@ — 不支持工具调用";
+"modelConfig.contextCompression" = "自动压缩上下文";
+"modelConfig.compressionFooter" = "发送前，Palvia 会估算摘要和未压缩消息的 Token 总数。超过阈值时，会尝试将旧消息整理成摘要。调高阈值会推迟压缩，模型的输入上限不变。";
 "modelConfig.noToolUse" = "%@ — 不支持工具调用";
 "modelConfig.noModels" = "没有可用模型 - 请在设置中配置服务商";
-"modelConfig.override" = "（覆盖）";
-"modelConfig.primary" = "主要";
 "modelConfig.fallback" = "备用";
 "modelConfig.subAgent" = "子智能体";
-"modelConfig.resolutionOrder" = "解析顺序";
-"modelConfig.resolutionFooter" = "模型将按此顺序尝试。同一服务商可以使用不同的模型出现多次。";
 "modelConfig.modelWhitelist" = "模型白名单";
 "modelConfig.whitelistAllModels" = "允许所有可用模型";
 "modelConfig.addToWhitelist" = "添加到白名单";
@@ -237,8 +257,6 @@
 "modelConfig.whitelistMissingPrimary" = "主模型不在白名单中 - 智能体将无法发送消息";
 "modelConfig.whitelistMissingSubAgent" = "子智能体默认模型不在白名单中";
 "modelConfig.thinkingLevel" = "思考等级";
-"modelConfig.thinkingLevelUseModelDefault" = "使用模型默认";
-"modelConfig.thinkingLevelFooter" = "覆盖此智能体的模型默认思考等级。Extra High 仅 Opus 4.7 或 DeepSeek v4 支持；Max 需要 Opus 4.5+、Sonnet 4.6+ 或 DeepSeek v4。请求时会自动钳制不支持的等级。";
 "modelConfig.imageProvider" = "图片生成模型";
 "modelConfig.imageProviderNone" = "未启用";
 "modelConfig.imageGenerationHeader" = "图片生成";
@@ -410,10 +428,19 @@
 "provider.enableAll" = "全部启用";
 "provider.remoteModels" = "远程模型";
 "provider.remoteModelsFooter" = "从 API 接口获取模型列表，然后启用你需要的模型。";
-"provider.maxTokens" = "最大 Tokens：%d";
+"provider.inputContextBudget" = "输入上下文预算";
+"provider.tokenCount" = "%@ Token";
+"provider.tokenPresets" = "常用值（Token）";
+"provider.inputContextNote" = "按估算用量保留系统提示、摘要和最近消息。";
+"provider.inputBudgetHint" = "工具和最新消息可能使实际输入超出预算。自动压缩阈值在智能体中单独设置。";
+"provider.outputTokenLimit" = "单次输出上限";
+"provider.outputTokenNote" = "控制每次回复的长度，部分模型也会计入推理。";
+"provider.thinkingOutputNote" = "开启思考后，Palvia 可能会自动调高上限，为推理留出空间。";
+"provider.outputTokenRange" = "输出上限须为 %@ 到 %@ 之间的整数。";
+"provider.followProvider" = "跟随服务商";
 "provider.thinkingBudget" = "思考预算：%d";
 "provider.thinkingBudgetFooter" = "扩展思考/推理的 Token 预算。max_tokens 会自动调整为大于此值。";
-"provider.parameters" = "参数";
+"provider.parameters" = "默认参数";
 "provider.supportsVision" = "支持视觉";
 "provider.supportsVisionFooter" = "如果此模型支持图片输入请启用（如 GPT-4o、Claude 3.5 Sonnet）";
 "provider.supportsVideoInput" = "支持视频输入";
@@ -444,10 +471,8 @@
 "provider.thinkingLevelMaxSuffix" = "Opus 4.5+ / Sonnet 4.6+ / DeepSeek v4";
 "provider.thinkingLevelXHighSuffixOpenAI" = "DeepSeek v4（其他模型按 High）";
 "provider.thinkingLevelMaxSuffixOpenAI" = "DeepSeek v4（其他模型按 High）";
-"provider.perModelMaxTokens" = "覆盖最大 Token 数";
 "provider.temperature" = "温度：%.2f";
-"provider.perModelTemperature" = "覆盖温度";
-"provider.parametersFooter" = "所有模型的默认值。可在上方「已启用模型」中为单个模型分别覆盖。";
+"provider.parametersFooter" = "展开下方的模型，可单独调整输入预算、输出上限和温度。";
 "provider.providerType" = "提供商类型";
 "provider.providerType.llm" = "LLM（对话）";
 "provider.providerType.image" = "图片生成 (实验性)";
@@ -476,7 +501,7 @@
 "provider.modelsDev.selectAll" = "全选";
 "provider.modelsDev.deselectAll" = "取消全选";
 "provider.modelsDev.noEndpoint" = "手动设置";
-"provider.modelsDev.importFooter" = "接入点与协议将根据 Models.dev 自动填写。导入后请补充你的 API 密钥。";
+"provider.modelsDev.importFooter" = "导入时会填入接入点和协议，保留已有模型的手动设置。导入后请补充 API 密钥。";
 
 // MARK: - Skills
 "skills.title" = "技能";

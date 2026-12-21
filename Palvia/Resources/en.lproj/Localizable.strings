@@ -26,6 +26,7 @@
 "common.create" = "Create";
 "common.edit" = "Edit";
 "common.done" = "Done";
+"common.clear" = "Clear";
 "common.copy" = "Copy";
 "common.copied" = "Copied";
 "common.dismiss" = "Dismiss";
@@ -65,7 +66,7 @@
 "chat.noCompressModel" = "No model available for compression";
 "chat.sessionBlocked" = "\"%@\" is processing. Only one active session per agent is allowed.";
 "chat.compressionInfo" = "Context ≈%@ / %@ | %d messages (%d compressed)";
-"chat.tokenUsage" = "%@ / %@ tokens";
+"chat.tokenUsage" = "Context %@ / threshold %@ tokens";
 "chat.messageStats" = "%d messages (%d compressed)";
 "chat.pendingCompression" = "Compressing %d msgs";
 "chat.compressedBadge" = "%d compressed";
@@ -113,7 +114,6 @@
 "tokenStats.title" = "Token Analytics";
 "tokenStats.sectionBilled" = "Billed Usage";
 "tokenStats.sectionComposition" = "Context Composition";
-"tokenStats.sectionContext" = "Context Window";
 "tokenStats.input" = "Input";
 "tokenStats.output" = "Output";
 "tokenStats.total" = "Total";
@@ -126,9 +126,9 @@
 "tokenStats.roleAssistant" = "Assistant";
 "tokenStats.roleTool" = "Tools";
 "tokenStats.estimatedTotal" = "Estimated Total";
-"tokenStats.activeContext" = "Active Context";
+"tokenStats.activeContext" = "Estimated context (tokens)";
 "tokenStats.messages" = "%d messages";
-"tokenStats.billedNote" = "Provider-reported, summed across every API call in a turn (including tool rounds).";
+"tokenStats.billedNote" = "Totals reported by the provider across the conversation, including tool calls and continuations. Input counts what the model receives. Output counts what it generates.";
 "tokenStats.estimatedNote" = "Estimated from the local tokenizer.";
 "tokenStats.noUsage" = "No billed token usage yet. Send a message to see provider-reported analytics.";
 "tokenStats.sectionEstimatedUsage" = "Local Usage Estimate";
@@ -203,6 +203,31 @@
 // MARK: - Model Config
 "modelConfig.title" = "Model Config";
 "modelConfig.globalDefault" = "Global Default";
+"request.title" = "Effective settings";
+"request.next" = "Next request";
+"request.last" = "Last request";
+"request.app" = "App default";
+"request.provider" = "Provider default";
+"request.model" = "Model setting";
+"request.agent" = "Agent setting";
+"request.thinking" = "Adjusted for thinking";
+"request.unsupported" = "Unsupported by model";
+"request.noTemperature" = "Unsupported per models.dev";
+"request.temperature" = "Temperature";
+"request.custom" = "Custom";
+"request.omit" = "Omit";
+"request.omitted" = "Not sent";
+"request.apiDefault" = "API default";
+"request.context" = "Context window";
+"request.input" = "Maximum input";
+"request.output" = "Maximum output";
+"request.reference" = "Model limits from models.dev";
+"request.beforeAgent" = "These are the model defaults. Each agent can override individual settings.";
+"request.followModel" = "Use model default";
+"request.applyValue" = "Use value";
+"request.agentNote" = "Tap a value to change it for this agent’s primary and fallback models. Choose “Use model default” to reset just that value.";
+"request.sourceNote" = "Models are tried in order. Each value shows its source. The input budget is a local estimate.";
+
 "modelConfig.primaryModel" = "Primary Model";
 "modelConfig.primaryModelFooter" = "The main model used for conversations with this agent.";
 "modelConfig.noFallback" = "No fallback models configured";
@@ -213,21 +238,16 @@
 "modelConfig.subAgentModel" = "Sub-Agent Model";
 "modelConfig.subAgentDefault" = "Sub-Agent Default";
 "modelConfig.subAgentFooter" = "The default model for sub-agents created by this agent.";
-"modelConfig.compressionThreshold" = "Compression Threshold (tokens)";
-"modelConfig.defaultThreshold" = "Default (%d)";
+"modelConfig.compressionThreshold" = "Compression threshold";
+"modelConfig.minimumThreshold" = "Enter a whole number of at least %@ tokens.";
 "modelConfig.systemDefault" = "0 = System default";
 "modelConfig.resetDefault" = "Reset to Default";
-"modelConfig.contextCompression" = "Context Compression";
-"modelConfig.compressionFooter" = "When a session's cumulative tokens exceed this threshold, old messages are automatically compressed into a summary. Increasing this preserves more original context but increases API costs.";
+"modelConfig.contextCompression" = "Automatic compression";
+"modelConfig.compressionFooter" = "Before sending, Palvia estimates the size of the summary and recent messages. Above this threshold, it tries to summarize older messages. Raising the threshold delays compression without increasing the model’s input limit.";
 "modelConfig.noToolUse" = "%@ — Tool Use not supported";
-"modelConfig.noToolUse" = "%@ — No Tool Use";
 "modelConfig.noModels" = "No models available — configure a provider in Settings";
-"modelConfig.override" = "(override)";
-"modelConfig.primary" = "Primary";
 "modelConfig.fallback" = "Fallback";
 "modelConfig.subAgent" = "Sub-Agent";
-"modelConfig.resolutionOrder" = "Resolution Order";
-"modelConfig.resolutionFooter" = "Models are tried in this order. Same provider can appear with different models.";
 "modelConfig.modelWhitelist" = "Model Whitelist";
 "modelConfig.whitelistAllModels" = "All available models allowed";
 "modelConfig.addToWhitelist" = "Add to Whitelist";
@@ -237,8 +257,6 @@
 "modelConfig.whitelistMissingPrimary" = "Primary model is not in the whitelist — agent will fail to send messages";
 "modelConfig.whitelistMissingSubAgent" = "Sub-agent default model is not in the whitelist";
 "modelConfig.thinkingLevel" = "Thinking Level";
-"modelConfig.thinkingLevelUseModelDefault" = "Use Model Default";
-"modelConfig.thinkingLevelFooter" = "Overrides the model's default. Extra High requires Opus 4.7 or DeepSeek v4. Max requires Opus 4.5+, Sonnet 4.6+, or DeepSeek v4. Unsupported levels are clamped at request time.";
 "modelConfig.imageProvider" = "Image Generation Model";
 "modelConfig.imageProviderNone" = "Disabled";
 "modelConfig.imageGenerationHeader" = "Image Generation";
@@ -412,10 +430,19 @@
 "provider.enableAll" = "Enable All";
 "provider.remoteModels" = "Remote Models";
 "provider.remoteModelsFooter" = "Fetch models from the API endpoint, then enable the ones you need.";
-"provider.maxTokens" = "Max Tokens: %d";
+"provider.inputContextBudget" = "Input context budget";
+"provider.tokenCount" = "%@ tokens";
+"provider.tokenPresets" = "Presets (tokens)";
+"provider.inputContextNote" = "Reserves space for the system prompt, summary and recent messages based on estimated token counts.";
+"provider.inputBudgetHint" = "Tools and the latest message can push input over budget. Set the compression threshold separately for each agent.";
+"provider.outputTokenLimit" = "Output per request";
+"provider.outputTokenNote" = "Limits the length of each reply. Some models count reasoning toward this limit.";
+"provider.thinkingOutputNote" = "With thinking enabled, Palvia may raise this limit to fit the reasoning budget.";
+"provider.outputTokenRange" = "Enter a whole number from %@ to %@ for the output limit.";
+"provider.followProvider" = "Use provider default";
 "provider.thinkingBudget" = "Thinking Budget: %d";
 "provider.thinkingBudgetFooter" = "Token budget for extended thinking / reasoning. max_tokens is automatically adjusted to be larger than this value.";
-"provider.parameters" = "Parameters";
+"provider.parameters" = "Default parameters";
 "provider.supportsVision" = "Supports Vision";
 "provider.supportsVisionFooter" = "Enable if this model supports image inputs (e.g. GPT-4o, Claude 3.5 Sonnet)";
 "provider.supportsVideoInput" = "Supports Video Input";
@@ -446,10 +473,8 @@
 "provider.thinkingLevelMaxSuffix" = "Opus 4.5+ / Sonnet 4.6+ / DeepSeek v4";
 "provider.thinkingLevelXHighSuffixOpenAI" = "DeepSeek v4 (else High)";
 "provider.thinkingLevelMaxSuffixOpenAI" = "DeepSeek v4 (else High)";
-"provider.perModelMaxTokens" = "Override Max Tokens";
 "provider.temperature" = "Temperature: %.2f";
-"provider.perModelTemperature" = "Override Temperature";
-"provider.parametersFooter" = "Default values for all models. Individual models can override these in the Enabled Models section above.";
+"provider.parametersFooter" = "Expand a model below to adjust its input budget, output limit or temperature.";
 "provider.providerType" = "Provider Type";
 "provider.providerType.llm" = "LLM (Chat)";
 "provider.providerType.image" = "Image Generation (Experimental)";
@@ -478,7 +503,7 @@
 "provider.modelsDev.selectAll" = "Select All";
 "provider.modelsDev.deselectAll" = "Deselect All";
 "provider.modelsDev.noEndpoint" = "Set manually";
-"provider.modelsDev.importFooter" = "Endpoint and protocol are filled in from Models.dev. Add your API key after importing.";
+"provider.modelsDev.importFooter" = "Import fills in the endpoint and protocol and keeps your settings for existing models. Add your API key after importing.";
 
 // MARK: - Skills
 "skills.title" = "Skills";

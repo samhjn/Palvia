@@ -40,7 +40,7 @@ final class ModelRouterIsolationTests: XCTestCase {
 
         do {
             _ = try await router.chatCompletionStreamWithFailover(
-                agent: agent, messages: [], tools: nil
+                agent: agent, messages: { _ in [] }, tools: nil
             )
             XCTFail("Expected ChatError.noProviderConfigured")
         } catch let error as ChatError {
@@ -57,7 +57,7 @@ final class ModelRouterIsolationTests: XCTestCase {
 
         do {
             _ = try await router.chatCompletionWithFailover(
-                agent: agent, messages: [], tools: nil
+                agent: agent, messages: { _ in [] }, tools: nil
             )
             XCTFail("Expected ChatError.noProviderConfigured")
         } catch let error as ChatError {

@@ -48,6 +48,14 @@ enum AccessibilityID {
     }
 
     enum AgentList {
+        static let inputBudget = "agent.inputBudget"
+        static let outputLimit = "agent.outputLimit"
+        static let temperature = "agent.temperature"
+        static let temperatureSlider = "agent.temperatureSlider"
+        static let followTemperature = "agent.followTemperature"
+        static let omitTemperature = "agent.omitTemperature"
+        static let applyTemperature = "agent.applyTemperature"
+        static let thinkingLevel = "agent.thinkingLevel"
         static let createButton = "agentList.create"
         static let agentRow = "agentList.row"
         static let emptyState = "agentList.empty"
@@ -69,6 +77,18 @@ enum AccessibilityID {
     enum Settings {
         static let addProviderButton = "settings.addProvider"
         static let providerRow = "settings.providerRow"
+        static let saveProvider = "settings.saveProvider"
+        static let inputTokenBudget = "settings.inputTokenBudget"
+        static let outputTokenLimit = "settings.outputTokenLimit"
+        static let modelInputTokenBudget = "settings.modelInputTokenBudget"
+        static let modelOutputTokenLimit = "settings.modelOutputTokenLimit"
+        static let temperatureMode = "settings.temperatureMode"
+        static let omitTemperature = "settings.omitTemperature"
+        static let resolvedTemperature = "settings.resolvedTemperature"
+        static let compressionThreshold = "settings.compressionThreshold"
+        static let tokenCountField = "settings.tokenCountField"
+        static let resetTokenCount = "settings.resetTokenCount"
+        static let applyTokenCount = "settings.applyTokenCount"
         static let aboutRow = "settings.about"
         static let backgroundToggle = "settings.backgroundToggle"
         static let skillDisclosureToggle = "settings.skillDisclosure"

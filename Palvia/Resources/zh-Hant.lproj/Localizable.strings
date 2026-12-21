@@ -26,6 +26,7 @@
 "common.create" = "建立";
 "common.edit" = "編輯";
 "common.done" = "完成";
+"common.clear" = "清空";
 "common.copy" = "複製";
 "common.copied" = "已複製";
 "common.dismiss" = "關閉";
@@ -65,7 +66,7 @@
 "chat.noCompressModel" = "沒有可用的模型來執行壓縮";
 "chat.sessionBlocked" = "「%@」正在處理中，同一智能體同時只允許一個活躍對話。";
 "chat.compressionInfo" = "上下文 ≈%@ / %@ | %d 則訊息（%d 則已壓縮）";
-"chat.tokenUsage" = "%@ / %@ tokens";
+"chat.tokenUsage" = "上下文 %@ / 壓縮閾值 %@ Token";
 "chat.messageStats" = "%d 則訊息（%d 則已壓縮）";
 "chat.pendingCompression" = "壓縮 %d 則訊息";
 "chat.compressedBadge" = "%d 則已壓縮";
@@ -113,7 +114,6 @@
 "tokenStats.title" = "Token 用量分析";
 "tokenStats.sectionBilled" = "實際用量";
 "tokenStats.sectionComposition" = "上下文組成";
-"tokenStats.sectionContext" = "上下文視窗";
 "tokenStats.input" = "輸入";
 "tokenStats.output" = "輸出";
 "tokenStats.total" = "總計";
@@ -126,9 +126,9 @@
 "tokenStats.roleAssistant" = "助手";
 "tokenStats.roleTool" = "工具";
 "tokenStats.estimatedTotal" = "估算總計";
-"tokenStats.activeContext" = "目前上下文";
+"tokenStats.activeContext" = "目前上下文（預估 Token 數）";
 "tokenStats.messages" = "%d 則訊息";
-"tokenStats.billedNote" = "服務商回報的實際用量，已累計該回合的每次 API 呼叫（含工具輪次）。";
+"tokenStats.billedNote" = "依服務商回報的資料累計本次對話的所有請求，含工具呼叫和續寫。輸入是模型收到的內容，輸出是模型產生的內容。";
 "tokenStats.estimatedNote" = "由本機分詞器估算，僅供參考。";
 "tokenStats.noUsage" = "尚無用量資料。傳送訊息後，這裡會顯示服務商回報的 Token 統計。";
 "tokenStats.sectionEstimatedUsage" = "本機用量估算";
@@ -203,6 +203,31 @@
 // MARK: - Model Config
 "modelConfig.title" = "模型設定";
 "modelConfig.globalDefault" = "全域預設";
+"request.title" = "生效設定";
+"request.next" = "下次請求";
+"request.last" = "上次請求";
+"request.app" = "App 預設值";
+"request.provider" = "服務商預設值";
+"request.model" = "模型設定";
+"request.agent" = "智能體設定";
+"request.thinking" = "思考模式調整";
+"request.unsupported" = "此模型不支援";
+"request.noTemperature" = "models.dev 標示為不支援";
+"request.temperature" = "溫度";
+"request.custom" = "自訂";
+"request.omit" = "不傳送";
+"request.omitted" = "不傳送";
+"request.apiDefault" = "由 API 決定";
+"request.context" = "上下文容量";
+"request.input" = "最大輸入";
+"request.output" = "最大輸出";
+"request.reference" = "models.dev 容量參考";
+"request.beforeAgent" = "這裡顯示模型的預設參數。智能體可以個別修改任一項。";
+"request.followModel" = "跟隨模型";
+"request.applyValue" = "套用數值";
+"request.agentNote" = "點按參數可個別修改。更改僅適用於此智能體的主要模型和備用模型。選擇「跟隨模型」可還原該項的預設值。";
+"request.sourceNote" = "依序嘗試主模型和備用模型。每一項下方標示設定來源，輸入預算由本機估算。";
+
 "modelConfig.primaryModel" = "主模型";
 "modelConfig.primaryModelFooter" = "此智能體對話使用的主要模型。";
 "modelConfig.noFallback" = "未設定備用模型";
@@ -213,21 +238,16 @@
 "modelConfig.subAgentModel" = "子智能體模型";
 "modelConfig.subAgentDefault" = "子智能體預設";
 "modelConfig.subAgentFooter" = "此智能體建立的子智能體的預設模型。";
-"modelConfig.compressionThreshold" = "壓縮閾值（tokens）";
-"modelConfig.defaultThreshold" = "預設（%d）";
+"modelConfig.compressionThreshold" = "壓縮閾值";
+"modelConfig.minimumThreshold" = "請輸入不小於 %@ 的整數。";
 "modelConfig.systemDefault" = "0 = 系統預設";
 "modelConfig.resetDefault" = "恢復預設";
-"modelConfig.contextCompression" = "上下文壓縮";
-"modelConfig.compressionFooter" = "當對話的累計 token 超過此閾值時，自動壓縮舊訊息為摘要。調高可保留更多原始上下文，但會增加 API 開銷。";
-"modelConfig.noToolUse" = "%@ — 不支援工具呼叫";
+"modelConfig.contextCompression" = "自動壓縮上下文";
+"modelConfig.compressionFooter" = "傳送前，Palvia 會估算摘要和未壓縮訊息的 Token 總數。超過閾值時，會嘗試將舊訊息整理成摘要。調高閾值會延後壓縮，模型的輸入上限不變。";
 "modelConfig.noToolUse" = "%@ — 不支援工具呼叫";
 "modelConfig.noModels" = "沒有可用模型 - 請在設定中配置服務商";
-"modelConfig.override" = "（覆寫）";
-"modelConfig.primary" = "主要";
 "modelConfig.fallback" = "備用";
 "modelConfig.subAgent" = "子智能體";
-"modelConfig.resolutionOrder" = "解析順序";
-"modelConfig.resolutionFooter" = "模型將按此順序嘗試。同一服務商可以使用不同的模型出現多次。";
 "modelConfig.modelWhitelist" = "模型白名單";
 "modelConfig.whitelistAllModels" = "允許所有可用模型";
 "modelConfig.addToWhitelist" = "新增至白名單";
@@ -237,8 +257,6 @@
 "modelConfig.whitelistMissingPrimary" = "主模型不在白名單中 - 智能體將無法傳送訊息";
 "modelConfig.whitelistMissingSubAgent" = "子智能體預設模型不在白名單中";
 "modelConfig.thinkingLevel" = "思考等級";
-"modelConfig.thinkingLevelUseModelDefault" = "使用模型預設";
-"modelConfig.thinkingLevelFooter" = "覆蓋此智能體的模型預設思考等級。Extra High 僅 Opus 4.7 或 DeepSeek v4 支援；Max 需要 Opus 4.5+、Sonnet 4.6+ 或 DeepSeek v4。請求時會自動鉗制不支援的等級。";
 "modelConfig.imageProvider" = "圖片生成模型";
 "modelConfig.imageProviderNone" = "未啟用";
 "modelConfig.imageGenerationHeader" = "圖片生成";
@@ -410,10 +428,19 @@
 "provider.enableAll" = "全部啟用";
 "provider.remoteModels" = "遠端模型";
 "provider.remoteModelsFooter" = "從 API 端點擷取模型列表，然後啟用你需要的模型。";
-"provider.maxTokens" = "最大 Tokens：%d";
+"provider.inputContextBudget" = "輸入上下文預算";
+"provider.tokenCount" = "%@ Token";
+"provider.tokenPresets" = "常用值（Token）";
+"provider.inputContextNote" = "依估算用量保留系統提示、摘要和最近訊息。";
+"provider.inputBudgetHint" = "工具和最新訊息可能使實際輸入超出預算。自動壓縮閾值可在智能體中個別設定。";
+"provider.outputTokenLimit" = "單次輸出上限";
+"provider.outputTokenNote" = "控制每次回覆的長度，部分模型也會計入推理。";
+"provider.thinkingOutputNote" = "開啟思考後，Palvia 可能會自動調高上限，為推理留出空間。";
+"provider.outputTokenRange" = "輸出上限須為 %@ 到 %@ 之間的整數。";
+"provider.followProvider" = "跟隨服務商";
 "provider.thinkingBudget" = "思考預算：%d";
 "provider.thinkingBudgetFooter" = "擴展思考/推理的 Token 預算。max_tokens 會自動調整為大於此值。";
-"provider.parameters" = "參數";
+"provider.parameters" = "預設參數";
 "provider.supportsVision" = "支援視覺";
 "provider.supportsVisionFooter" = "如果此模型支援圖片輸入請啟用（如 GPT-4o、Claude 3.5 Sonnet）";
 "provider.supportsVideoInput" = "支援視訊輸入";
@@ -444,10 +471,8 @@
 "provider.thinkingLevelMaxSuffix" = "Opus 4.5+ / Sonnet 4.6+ / DeepSeek v4";
 "provider.thinkingLevelXHighSuffixOpenAI" = "DeepSeek v4（其他模型視同 High）";
 "provider.thinkingLevelMaxSuffixOpenAI" = "DeepSeek v4（其他模型視同 High）";
-"provider.perModelMaxTokens" = "覆蓋最大 Token 數";
 "provider.temperature" = "溫度：%.2f";
-"provider.perModelTemperature" = "覆蓋溫度";
-"provider.parametersFooter" = "所有模型的預設值。可在上方「已啟用模型」中為單一模型分別覆蓋。";
+"provider.parametersFooter" = "展開下方的模型，可個別調整輸入預算、輸出上限和溫度。";
 "provider.providerType" = "提供商類型";
 "provider.providerType.llm" = "LLM（對話）";
 "provider.providerType.image" = "圖片生成 (實驗性)";
@@ -476,7 +501,7 @@
 "provider.modelsDev.selectAll" = "全選";
 "provider.modelsDev.deselectAll" = "取消全選";
 "provider.modelsDev.noEndpoint" = "手動設定";
-"provider.modelsDev.importFooter" = "接入點與協定將根據 Models.dev 自動填入。匯入後請補上你的 API 金鑰。";
+"provider.modelsDev.importFooter" = "匯入時會填入接入點和協定，保留既有模型的手動設定。匯入後請補上 API 金鑰。";
 
 // MARK: - Skills
 "skills.title" = "技能";

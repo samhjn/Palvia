@@ -7,30 +7,16 @@ import Foundation
 /// infrastructure (streaming, tool call accumulation, etc.) via `LLMService`.
 protocol LLMAPIAdapter: Sendable {
 
-    /// Build a non-streaming chat completion request.
-    func buildChatRequest(
-        model: String,
+    /// Both modes serialize the same resolved values shown in the UI.
+    func buildRequest(
+        settings: ModelRequestSettings,
         messages: [LLMChatMessage],
         tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
+        stream: Bool
     ) throws -> URLRequest
 
     /// Parse a non-streaming chat completion response.
     func parseChatResponse(data: Data) throws -> LLMChatResponse
-
-    /// Build a streaming chat completion request.
-    func buildStreamRequest(
-        model: String,
-        messages: [LLMChatMessage],
-        tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
-    ) throws -> URLRequest
 
     /// Process a single SSE event into stream chunks.
     func processStreamEvent(_ event: SSEEvent) -> [StreamChunk]

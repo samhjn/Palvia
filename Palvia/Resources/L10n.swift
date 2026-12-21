@@ -55,6 +55,7 @@ enum L10n {
         static var edit: String { tr("common.edit") }
         static var add: String { tr("common.add") }
         static var done: String { tr("common.done") }
+        static var clear: String { tr("common.clear") }
         static var copy: String { tr("common.copy") }
         static var copied: String { tr("common.copied") }
         static var dismiss: String { tr("common.dismiss") }
@@ -160,7 +161,6 @@ enum L10n {
         static var title: String { tr("tokenStats.title") }
         static var sectionBilled: String { tr("tokenStats.sectionBilled") }
         static var sectionComposition: String { tr("tokenStats.sectionComposition") }
-        static var sectionContext: String { tr("tokenStats.sectionContext") }
         static var input: String { tr("tokenStats.input") }
         static var output: String { tr("tokenStats.output") }
         static var total: String { tr("tokenStats.total") }
@@ -320,6 +320,33 @@ enum L10n {
 
     // MARK: - Model Config
 
+    enum Request {
+        static var title: String { tr("request.title") }
+        static var next: String { tr("request.next") }
+        static var last: String { tr("request.last") }
+        static var app: String { tr("request.app") }
+        static var provider: String { tr("request.provider") }
+        static var model: String { tr("request.model") }
+        static var agent: String { tr("request.agent") }
+        static var thinking: String { tr("request.thinking") }
+        static var unsupported: String { tr("request.unsupported") }
+        static var noTemperature: String { tr("request.noTemperature") }
+        static var temperature: String { tr("request.temperature") }
+        static var custom: String { tr("request.custom") }
+        static var omit: String { tr("request.omit") }
+        static var omitted: String { tr("request.omitted") }
+        static var apiDefault: String { tr("request.apiDefault") }
+        static var context: String { tr("request.context") }
+        static var input: String { tr("request.input") }
+        static var output: String { tr("request.output") }
+        static var reference: String { tr("request.reference") }
+        static var beforeAgent: String { tr("request.beforeAgent") }
+        static var sourceNote: String { tr("request.sourceNote") }
+        static var followModel: String { tr("request.followModel") }
+        static var applyValue: String { tr("request.applyValue") }
+        static var agentNote: String { tr("request.agentNote") }
+    }
+
     enum ModelConfig {
         static var title: String { tr("modelConfig.title") }
         static var globalDefault: String { tr("modelConfig.globalDefault") }
@@ -334,19 +361,15 @@ enum L10n {
         static var subAgentDefault: String { tr("modelConfig.subAgentDefault") }
         static var subAgentFooter: String { tr("modelConfig.subAgentFooter") }
         static var compressionThreshold: String { tr("modelConfig.compressionThreshold") }
-        static func defaultThreshold(_ value: Int) -> String { tr("modelConfig.defaultThreshold", value) }
+        static func minimumThreshold(_ value: Int) -> String { tr("modelConfig.minimumThreshold", value.formatted()) }
         static var systemDefault: String { tr("modelConfig.systemDefault") }
         static var resetDefault: String { tr("modelConfig.resetDefault") }
         static var contextCompression: String { tr("modelConfig.contextCompression") }
         static var compressionFooter: String { tr("modelConfig.compressionFooter") }
         static func noToolUse(_ model: String) -> String { tr("modelConfig.noToolUse", model) }
         static var noModels: String { tr("modelConfig.noModels") }
-        static var override: String { tr("modelConfig.override") }
-        static var primary: String { tr("modelConfig.primary") }
         static var fallback: String { tr("modelConfig.fallback") }
         static var subAgent: String { tr("modelConfig.subAgent") }
-        static var resolutionOrder: String { tr("modelConfig.resolutionOrder") }
-        static var resolutionFooter: String { tr("modelConfig.resolutionFooter") }
         static var modelWhitelist: String { tr("modelConfig.modelWhitelist") }
         static var whitelistAllModels: String { tr("modelConfig.whitelistAllModels") }
         static var addToWhitelist: String { tr("modelConfig.addToWhitelist") }
@@ -356,8 +379,6 @@ enum L10n {
         static var whitelistMissingPrimary: String { tr("modelConfig.whitelistMissingPrimary") }
         static var whitelistMissingSubAgent: String { tr("modelConfig.whitelistMissingSubAgent") }
         static var thinkingLevel: String { tr("modelConfig.thinkingLevel") }
-        static var thinkingLevelUseModelDefault: String { tr("modelConfig.thinkingLevelUseModelDefault") }
-        static var thinkingLevelFooter: String { tr("modelConfig.thinkingLevelFooter") }
         static var imageProvider: String { tr("modelConfig.imageProvider") }
         static var imageProviderNone: String { tr("modelConfig.imageProviderNone") }
         static var imageGenerationHeader: String { tr("modelConfig.imageGenerationHeader") }
@@ -537,7 +558,18 @@ enum L10n {
         static var enableAll: String { tr("provider.enableAll") }
         static var remoteModels: String { tr("provider.remoteModels") }
         static var remoteModelsFooter: String { tr("provider.remoteModelsFooter") }
-        static func maxTokens(_ value: Int) -> String { tr("provider.maxTokens", value) }
+        static var inputContextBudget: String { tr("provider.inputContextBudget") }
+        static func tokenCount(_ value: Int) -> String { tr("provider.tokenCount", value.formatted()) }
+        static var inputContextNote: String { tr("provider.inputContextNote") }
+        static var tokenPresets: String { tr("provider.tokenPresets") }
+        static var inputBudgetHint: String { tr("provider.inputBudgetHint") }
+        static var outputTokenLimit: String { tr("provider.outputTokenLimit") }
+        static var outputTokenNote: String { tr("provider.outputTokenNote") }
+        static var thinkingOutputNote: String { tr("provider.thinkingOutputNote") }
+        static func outputTokenRange(_ range: ClosedRange<Int>) -> String {
+            tr("provider.outputTokenRange", range.lowerBound.formatted(), range.upperBound.formatted())
+        }
+        static var followProvider: String { tr("provider.followProvider") }
         static func thinkingBudget(_ value: Int) -> String { tr("provider.thinkingBudget", value) }
         static var thinkingBudgetFooter: String { tr("provider.thinkingBudgetFooter") }
         static var parameters: String { tr("provider.parameters") }
@@ -561,9 +593,7 @@ enum L10n {
         static var thinkingLevelXHighSuffixOpenAI: String { tr("provider.thinkingLevelXHighSuffixOpenAI") }
         /// Suffix shown next to the `Max` row on the OpenAI dialect.
         static var thinkingLevelMaxSuffixOpenAI: String { tr("provider.thinkingLevelMaxSuffixOpenAI") }
-        static var perModelMaxTokens: String { tr("provider.perModelMaxTokens") }
         static func temperature(_ value: Double) -> String { tr("provider.temperature", value) }
-        static var perModelTemperature: String { tr("provider.perModelTemperature") }
         static var parametersFooter: String { tr("provider.parametersFooter") }
         static var providerType: String { tr("provider.providerType") }
         static var providerTypeLLM: String { tr("provider.providerType.llm") }

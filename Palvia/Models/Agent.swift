@@ -65,6 +65,31 @@ final class Agent {
 
     /// Per-agent thinking level override. nil = use model default from capabilities.
     var thinkingLevelOverrideRaw: String?
+    /// Missing values keep following the model, including after it changes.
+    var inputBudgetOverride: Int?
+    var outputLimitOverride: Int?
+    private var temperatureOverrideValue: Double?
+    private var omitsTemperature: Bool = false
+
+    var temperatureOverride: AgentRequestOverrides.Temperature {
+        get {
+            if omitsTemperature { return .omit }
+            return temperatureOverrideValue.map(AgentRequestOverrides.Temperature.value) ?? .inherit
+        }
+        set {
+            omitsTemperature = newValue == .omit
+            if case let .value(value) = newValue {
+                temperatureOverrideValue = value
+            } else {
+                temperatureOverrideValue = nil
+            }
+        }
+    }
+
+    var requestOverrides: AgentRequestOverrides {
+        AgentRequestOverrides(inputBudget: inputBudgetOverride, outputLimit: outputLimitOverride,
+                              temperature: temperatureOverride, thinking: thinkingLevelOverride)
+    }
 
     /// Display mode: true = verbose (show CoT & tool calls), false = silent (hide them).
     var isVerbose: Bool = true
