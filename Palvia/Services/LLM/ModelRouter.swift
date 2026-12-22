@@ -129,30 +129,34 @@ final class ModelRouter {
     // main thread concurrently uses the same ModelContext — a data race
     // that crashes inside SwiftData's snapshot update during fetch.
 
+    /// Build the history for each attempted model. A fallback can have a
+    /// different budget and may need messages omitted for the primary.
     @MainActor
     func chatCompletionStreamWithFailover(
         agent: Agent,
-        messages: [LLMChatMessage],
+        messages buildMessages: (ModelRequestSettings) -> [LLMChatMessage],
         tools: [LLMToolDefinition]?
-    ) async throws -> (stream: AsyncStream<StreamChunk>, providerName: String, capabilities: ModelCapabilities, cancel: @Sendable () -> Void) {
+    ) async throws -> (stream: AsyncStream<StreamChunk>, providerName: String, settings: ModelRequestSettings, cancel: @Sendable () -> Void) {
         let chain = resolveProviderChainWithModels(for: agent)
         guard !chain.isEmpty else { throw emptyChainError(for: agent) }
 
         failoverOccurred = false
-        let agentThinkingOverride = agent.thinkingLevelOverride
+        let overrides = agent.requestOverrides
 
         for (index, entry) in chain.enumerated() {
             do {
                 try Task.checkCancellation()
-                let effectiveModel = entry.modelName ?? entry.provider.modelName
-                let caps = entry.provider.capabilities(for: effectiveModel)
-                let effectiveTools = caps.supportsToolUse ? tools : nil
-                let service = LLMService(provider: entry.provider, modelNameOverride: entry.modelName, thinkingLevelOverride: agentThinkingOverride)
-                let (stream, cancel) = try await service.chatCompletionStream(messages: messages, tools: effectiveTools)
-                let providerName = "\(entry.provider.name) (\(effectiveModel))"
+                let service = LLMService(provider: entry.provider, modelNameOverride: entry.modelName, overrides: overrides)
+                let settings = service.requestSettings
+                let providerName = "\(entry.provider.name) (\(settings.model))"
+                let (stream, cancel) = try await service.chatCompletionStream(
+                    messages: buildMessages(settings),
+                    tools: settings.capabilities.supportsToolUse ? tools : nil,
+                    settings: settings
+                )
                 lastUsedProviderName = providerName
                 failoverOccurred = index > 0
-                return (stream, providerName, caps, cancel)
+                return (stream, providerName, settings, cancel)
             } catch is CancellationError {
                 throw CancellationError()
             } catch let urlError as URLError where urlError.code == .cancelled {
@@ -171,27 +175,29 @@ final class ModelRouter {
     @MainActor
     func chatCompletionWithFailover(
         agent: Agent,
-        messages: [LLMChatMessage],
+        messages buildMessages: (ModelRequestSettings) -> [LLMChatMessage],
         tools: [LLMToolDefinition]?
     ) async throws -> (response: LLMChatResponse, providerName: String, capabilities: ModelCapabilities) {
         let chain = resolveProviderChainWithModels(for: agent)
         guard !chain.isEmpty else { throw emptyChainError(for: agent) }
 
         failoverOccurred = false
-        let agentThinkingOverride = agent.thinkingLevelOverride
+        let overrides = agent.requestOverrides
 
         for (index, entry) in chain.enumerated() {
             do {
                 try Task.checkCancellation()
-                let effectiveModel = entry.modelName ?? entry.provider.modelName
-                let caps = entry.provider.capabilities(for: effectiveModel)
-                let effectiveTools = caps.supportsToolUse ? tools : nil
-                let service = LLMService(provider: entry.provider, modelNameOverride: entry.modelName, thinkingLevelOverride: agentThinkingOverride)
-                let response = try await service.chatCompletion(messages: messages, tools: effectiveTools)
-                let providerName = "\(entry.provider.name) (\(effectiveModel))"
+                let service = LLMService(provider: entry.provider, modelNameOverride: entry.modelName, overrides: overrides)
+                let settings = service.requestSettings
+                let providerName = "\(entry.provider.name) (\(settings.model))"
+                let response = try await service.chatCompletion(
+                    messages: buildMessages(settings),
+                    tools: settings.capabilities.supportsToolUse ? tools : nil,
+                    settings: settings
+                )
                 lastUsedProviderName = providerName
                 failoverOccurred = index > 0
-                return (response, providerName, caps)
+                return (response, providerName, settings.capabilities)
             } catch is CancellationError {
                 throw CancellationError()
             } catch let urlError as URLError where urlError.code == .cancelled {

@@ -370,14 +370,12 @@ final class AnthropicThinkingBlockTests: XCTestCase {
     }
 
     private func encodedBody(messages: [LLMChatMessage], thinkingLevel: ThinkingLevel = .off) throws -> [String: Any] {
-        let request = try makeAdapter().buildChatRequest(
-            model: "deepseek-chat",
+        let request = try makeAdapter().buildRequest(
+            settings: ModelRequestSettings(model: "deepseek-chat", apiStyle: .anthropic, capabilities: .default,
+                                           providerOutput: 512, providerTemperature: 0.7, overrides: .init(thinking: thinkingLevel)),
             messages: messages,
             tools: nil,
-            maxTokens: 512,
-            temperature: 0.7,
-            capabilities: .default,
-            thinkingLevel: thinkingLevel
+            stream: false
         )
         let body = try XCTUnwrap(request.httpBody)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])

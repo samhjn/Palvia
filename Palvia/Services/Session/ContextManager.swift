@@ -246,8 +246,8 @@ final class ContextManager {
         }
     }
 
-    /// Tokens that would actually be sent to the LLM:
-    /// compressed summary + messages after `compressedUpToIndex`.
+    /// Compression considers the summary and all uncompressed messages,
+    /// before the selected model's input budget trims older turns.
     func activeContextTokens(session: Session) -> Int {
         var total = 0
         let allSorted = session.sortedMessages

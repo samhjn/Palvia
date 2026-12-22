@@ -2,6 +2,37 @@ import XCTest
 import SwiftData
 @testable import Palvia
 
+final class TokenCountInputTests: XCTestCase {
+    func testContextBudgetAcceptsPositiveCountsIndependentlyOfOutputRange() {
+        XCTAssertEqual(TokenCountInput.contextBudget("128"), 128)
+        XCTAssertEqual(TokenCountInput.contextBudget("２６２，１４４"), 262_144)
+        XCTAssertEqual(TokenCountInput.contextBudget("1,000,000"), 1_000_000)
+        for invalid in ["", "0", "-1", "1.5", "64k", "1,0", String(repeating: "1", count: 50)] {
+            XCTAssertNil(TokenCountInput.contextBudget(invalid))
+        }
+    }
+
+    func testOutputLimitAcceptsBoundsAndExactNonStepperValues() {
+        XCTAssertEqual(TokenCountInput.outputLimit("256"), 256)
+        XCTAssertEqual(TokenCountInput.outputLimit("5001"), 5_001)
+        XCTAssertEqual(TokenCountInput.outputLimit("８，１９２"), 8_192)
+        XCTAssertEqual(TokenCountInput.outputLimit(" 128,000\n"), 128_000)
+    }
+
+    func testOutputLimitRejectsInvalidDraftsInsteadOfRoundingOrClamping() {
+        for text in ["", " ", "0", "255", "128001", "-512", "4096.5", "4k", "1,2,34",
+                     "2 048", "4,096,", "x4096", String(repeating: "9", count: 80)] {
+            XCTAssertNil(TokenCountInput.outputLimit(text), text)
+        }
+    }
+
+    func testCompressionThresholdUsesItsOwnMinimumAndAllowsLargeValues() {
+        XCTAssertNil(TokenCountInput.compressionThreshold("999"))
+        XCTAssertEqual(TokenCountInput.compressionThreshold("1000"), 1_000)
+        XCTAssertEqual(TokenCountInput.compressionThreshold("1,000,000"), 1_000_000)
+    }
+}
+
 final class LLMProviderTests: XCTestCase {
 
     private var container: ModelContainer!
@@ -37,6 +68,155 @@ final class LLMProviderTests: XCTestCase {
         XCTAssertEqual(provider.temperature, 0.7)
         XCTAssertEqual(provider.apiStyle, .openAI)
         XCTAssertTrue(provider.apiKey.isEmpty)
+    }
+
+    @MainActor
+    func testContextBudgetDefaultsAndPersistsIndependentlyOfOutput() throws {
+        let provider = LLMProvider(name: "Context", modelName: "primary", maxTokens: 5_001)
+        provider.modelCapabilitiesJSON = #"{"primary":{"maxTokens":8192}}"#
+        let service = LLMService(provider: provider)
+        XCTAssertEqual(service.requestSettings.inputBudget, 32_000)
+        XCTAssertEqual(service.requestSettings.outputLimit, 8_192)
+
+        provider.maxContextTokens = 96_123
+        provider.setCapabilities(ModelCapabilities(maxContextTokens: 1_000_000), for: "long")
+        context.insert(provider)
+        try context.save()
+
+        let fresh = ModelContext(container)
+        let saved = try XCTUnwrap(fresh.fetch(FetchDescriptor<LLMProvider>()).first)
+        let primary = LLMService(provider: saved)
+        let other = LLMService(provider: saved, modelNameOverride: "long")
+        XCTAssertEqual(primary.requestSettings.inputBudget, 96_123)
+        XCTAssertEqual(primary.requestSettings.outputLimit, 8_192)
+        XCTAssertEqual(other.requestSettings.inputBudget, 1_000_000)
+        XCTAssertEqual(other.requestSettings.outputLimit, 5_001)
+        saved.setCapabilities(.default, for: "long")
+        XCTAssertEqual(other.requestSettings.inputBudget, 96_123)
+        saved.maxContextTokens = nil
+        XCTAssertEqual(other.requestSettings.inputBudget, ContextManager.defaultMaxTokens)
+    }
+
+    @MainActor
+    func testAgentsSharingAModelPersistTheirOwnOverridesAndResetIndependently() throws {
+        let provider = LLMProvider(name: "Shared", modelName: "shared", maxTokens: 2_048, temperature: 0.7)
+        let defaults = ModelCapabilities(maxTokens: 8_192, maxContextTokens: 32_000, temperature: 0.5)
+        provider.setCapabilities(defaults, for: "shared")
+        let writer = Agent(name: "Writer")
+        let reviewer = Agent(name: "Reviewer")
+        writer.primaryProviderId = provider.id
+        reviewer.primaryProviderId = provider.id
+        XCTAssertEqual(reviewer.requestOverrides, .init())
+        writer.inputBudgetOverride = 32_000 // Equal to today's default, intentionally pinned.
+        writer.outputLimitOverride = 13_579
+        writer.temperatureOverride = .value(0)
+        reviewer.temperatureOverride = .omit
+        context.insert(provider)
+        context.insert(writer)
+        context.insert(reviewer)
+        try context.save()
+
+        let fresh = ModelContext(container)
+        let agents = try fresh.fetch(FetchDescriptor<Agent>())
+        let one = try XCTUnwrap(agents.first { $0.name == "Writer" })
+        let two = try XCTUnwrap(agents.first { $0.name == "Reviewer" })
+        let shared = try XCTUnwrap(fresh.fetch(FetchDescriptor<LLMProvider>()).first)
+        func settings(_ agent: Agent) -> ModelRequestSettings {
+            LLMService(provider: shared, overrides: agent.requestOverrides).requestSettings
+        }
+        XCTAssertEqual(settings(one).inputSource, .agent)
+        XCTAssertEqual(settings(one).outputLimit, 13_579)
+        XCTAssertEqual(settings(one).temperature, 0)
+        XCTAssertEqual(settings(two).temperatureSource, .agent)
+        XCTAssertNil(settings(two).temperature)
+        XCTAssertEqual(shared.capabilities(for: "shared"), defaults)
+
+        shared.setCapabilities(ModelCapabilities(maxContextTokens: 75_000), for: "shared")
+        XCTAssertEqual(settings(one).inputBudget, 32_000)
+        XCTAssertEqual(settings(two).inputBudget, 75_000)
+        XCTAssertEqual(settings(two).outputLimit, 2_048)
+        one.inputBudgetOverride = nil
+        XCTAssertEqual(settings(one).inputBudget, 75_000)
+        XCTAssertEqual(settings(one).outputLimit, 13_579)
+        one.outputLimitOverride = nil
+        two.temperatureOverride = .inherit
+        XCTAssertEqual(settings(one).outputSource, .provider)
+        XCTAssertEqual(settings(one).temperature, 0)
+        XCTAssertEqual(settings(two).temperature, 0.7)
+        XCTAssertEqual(two.requestOverrides, .init())
+    }
+
+    @MainActor
+    func testAgentOverridesApplyToEachAttemptAndRespectFallbackRestrictions() async throws {
+        let provider = LLMProvider(name: "Offline", endpoint: "test-only://offline", modelName: "primary")
+        provider.setCapabilities(ModelCapabilities(maxContextTokens: 88_000), for: "primary")
+        let agent = Agent(name: "Shared")
+        agent.primaryProviderId = provider.id
+        agent.fallbackProviderIds = [provider.id]
+        agent.fallbackModelNames = ["o3-mini"]
+        agent.inputBudgetOverride = 9_000
+        agent.outputLimitOverride = 3_579
+        agent.temperatureOverride = .value(0.35)
+        context.insert(provider)
+        context.insert(agent)
+        try context.save()
+
+        let router = ModelRouter(modelContext: context)
+        var attempts: [ModelRequestSettings] = []
+        func messages(for settings: ModelRequestSettings) -> [LLMChatMessage] {
+            attempts.append(settings)
+            return [.user("Request")]
+        }
+        for streaming in [true, false] {
+            attempts.removeAll()
+            if streaming {
+                _ = try? await router.chatCompletionStreamWithFailover(agent: agent, messages: messages(for:), tools: nil)
+            } else {
+                _ = try? await router.chatCompletionWithFailover(agent: agent, messages: messages(for:), tools: nil)
+            }
+            XCTAssertEqual(attempts.map(\.model), ["primary", "o3-mini"])
+            XCTAssertEqual(attempts.map(\.inputBudget), [9_000, 9_000])
+            XCTAssertEqual(attempts.map(\.outputLimit), [3_579, 3_579])
+            XCTAssertEqual(attempts.map(\.temperature), [0.35, nil])
+            XCTAssertEqual(attempts.map(\.temperatureSource), [.agent, .unsupported])
+        }
+    }
+
+    @MainActor
+    func testFailoverRebuildsHistoryWithEachModelsBudget() async throws {
+        // Unsupported scheme makes both requests fail locally, without reaching a server.
+        let provider = LLMProvider(name: "Offline", endpoint: "test-only://offline",
+                                   modelName: "long", maxContextTokens: 64_000)
+        provider.setCapabilities(ModelCapabilities(maxContextTokens: 8_000), for: "short")
+        let agent = Agent(name: "Test")
+        agent.primaryProviderId = provider.id
+        agent.primaryModelNameOverride = "short"
+        agent.fallbackProviderIds = [provider.id]
+        agent.fallbackModelNames = ["long"]
+        let session = Session(title: "History")
+        let first = Message(role: .user, content: "earlier", tokenEstimate: 34_000)
+        let latest = Message(role: .user, content: "latest", tokenEstimate: 1_000)
+        latest.timestamp = first.timestamp.addingTimeInterval(1)
+        session.messages = [first, latest]
+        context.insert(provider)
+        context.insert(session)
+        context.insert(agent)
+        try context.save()
+
+        let router = ModelRouter(modelContext: context)
+        var attempts: [[String]] = []
+        func messages(for settings: ModelRequestSettings) -> [LLMChatMessage] {
+            let window = ChatViewModel.prepareContext(for: settings, session: session, systemPrompt: "system").messages
+            attempts.append(window.compactMap(\.content))
+            return window
+        }
+        let expected = [["system", "latest"], ["system", "earlier", "latest"]]
+        _ = try? await router.chatCompletionStreamWithFailover(agent: agent, messages: messages(for:), tools: nil)
+        XCTAssertEqual(attempts, expected)
+        attempts.removeAll()
+        _ = try? await router.chatCompletionWithFailover(agent: agent, messages: messages(for:), tools: nil)
+        XCTAssertEqual(attempts, expected)
+        XCTAssertEqual(session.messages.count, 2)
     }
 
     @MainActor
@@ -315,7 +495,7 @@ final class LLMProviderTests: XCTestCase {
         let retrieved = provider.capabilities(for: "model-a")
         XCTAssertNil(retrieved.maxTokens, "Per-model maxTokens should be nil (use provider default)")
         XCTAssertNil(retrieved.temperature, "Per-model temperature should be nil (use provider default)")
-        // The actual fallback logic is in LLMService, verified via effectiveMaxTokens/effectiveTemperature
+        // Provider defaults are applied only when resolving a request.
     }
 
     // MARK: - Inferred Capabilities

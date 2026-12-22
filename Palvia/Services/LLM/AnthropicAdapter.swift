@@ -19,23 +19,21 @@ final class AnthropicAdapter: LLMAPIAdapter, @unchecked Sendable {
         self.context = context
     }
 
-    // MARK: - Non-streaming
+    // MARK: - Requests
 
-    func buildChatRequest(
-        model: String,
+    func buildRequest(
+        settings: ModelRequestSettings,
         messages: [LLMChatMessage],
         tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
+        stream: Bool
     ) throws -> URLRequest {
-        let anthropicReq = buildAnthropicBody(
-            model: model, messages: messages, tools: tools,
-            maxTokens: maxTokens, temperature: temperature,
-            thinkingLevel: thinkingLevel, stream: false
-        )
-        return try buildAnthropicURLRequest(body: anthropicReq)
+        if stream {
+            toolAccum = ToolCallAccumulator()
+            activeBlockTypes = [:]
+            streamUsage = nil
+        }
+        let body = buildAnthropicBody(settings: settings, messages: messages, tools: tools, stream: stream)
+        return try buildAnthropicURLRequest(body: body)
     }
 
     func parseChatResponse(data: Data) throws -> LLMChatResponse {
@@ -44,28 +42,6 @@ final class AnthropicAdapter: LLMAPIAdapter, @unchecked Sendable {
     }
 
     // MARK: - Streaming
-
-    func buildStreamRequest(
-        model: String,
-        messages: [LLMChatMessage],
-        tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
-    ) throws -> URLRequest {
-        // Reset per-stream state
-        toolAccum = ToolCallAccumulator()
-        activeBlockTypes = [:]
-        streamUsage = nil
-
-        let anthropicReq = buildAnthropicBody(
-            model: model, messages: messages, tools: tools,
-            maxTokens: maxTokens, temperature: temperature,
-            thinkingLevel: thinkingLevel, stream: true
-        )
-        return try buildAnthropicURLRequest(body: anthropicReq)
-    }
 
     func processStreamEvent(_ event: SSEEvent) -> [StreamChunk] {
         switch event {
@@ -193,12 +169,9 @@ final class AnthropicAdapter: LLMAPIAdapter, @unchecked Sendable {
     // MARK: - Anthropic Body Building
 
     private func buildAnthropicBody(
-        model: String,
+        settings: ModelRequestSettings,
         messages: [LLMChatMessage],
         tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        thinkingLevel: ThinkingLevel,
         stream: Bool
     ) -> AnthropicRequest {
         var systemBlocks: [AnthropicSystemBlock] = []
@@ -303,47 +276,6 @@ final class AnthropicAdapter: LLMAPIAdapter, @unchecked Sendable {
             }
         }
 
-        // Pick the correct thinking-parameter shape for this model. Newer
-        // Claude variants prefer `output_config.effort` (Opus 4.7 mandates it
-        // — manual `thinking.enabled` is rejected), Opus 4.5 still takes
-        // `budget_tokens` but layers `effort` on top, DeepSeek v4 uses an
-        // effort-plus-switch shape with no `budget_tokens`, and older models
-        // only know about manual extended thinking.
-        //
-        // DeepSeek's Anthropic-compat silently enables thinking when the
-        // field is omitted, so we keep emitting an explicit `thinking`
-        // payload on every request. For Mythos Preview (which rejects
-        // `type:"disabled"`) the resolution lives in the strategy table.
-        let strategy = AnthropicThinkingStrategy.resolve(for: model)
-        let effortSupport = EffortLevelSupport.forModel(model, apiStyle: .anthropic)
-        let resolvedThinking = resolveThinkingPayload(
-            level: thinkingLevel,
-            strategy: strategy,
-            effortSupport: effortSupport
-        )
-        let thinking = resolvedThinking.thinking
-        let outputConfig = resolvedThinking.outputConfig
-
-        var effectiveMaxTokens = maxTokens
-        let effectiveTemperature: Double
-        if thinkingLevel.isEnabled {
-            // Anthropic requires temperature == 1.0 whenever extended
-            // thinking (manual or adaptive) is on.
-            effectiveTemperature = 1.0
-            // Manual thinking still needs `max_tokens > budget_tokens`.
-            // Adaptive thinking has no explicit budget — we leave the
-            // user-provided cap alone, with one nudge on `xhigh`/`max` so
-            // the model actually has room to reason. Anthropic's guidance
-            // for Opus 4.7 at `xhigh`/`max` is "start at 64k".
-            if let budget = resolvedThinking.budgetTokens {
-                effectiveMaxTokens = max(effectiveMaxTokens, budget + 1)
-            } else if thinkingLevel == .xhigh || thinkingLevel == .max {
-                effectiveMaxTokens = max(effectiveMaxTokens, 64_000)
-            }
-        } else {
-            effectiveTemperature = temperature
-        }
-
         // -- Apply prompt-caching breakpoints --
         // Breakpoint 1: last system block (caches the full system prompt)
         if !systemBlocks.isEmpty {
@@ -366,118 +298,16 @@ final class AnthropicAdapter: LLMAPIAdapter, @unchecked Sendable {
         }
 
         return AnthropicRequest(
-            model: model,
-            maxTokens: effectiveMaxTokens,
+            model: settings.model,
+            maxTokens: settings.outputLimit,
             system: systemBlocks.isEmpty ? nil : systemBlocks,
             messages: anthropicMessages,
             tools: anthropicTools,
             stream: stream,
-            temperature: effectiveTemperature,
-            thinking: thinking,
-            outputConfig: outputConfig
+            temperature: settings.temperature,
+            thinking: settings.anthropicThinking,
+            outputConfig: settings.effort.map(AnthropicOutputConfig.init(effort:))
         )
-    }
-
-    // MARK: - Thinking payload resolution
-
-    /// Outcome of resolving a `ThinkingLevel` against a model's thinking
-    /// strategy. `budgetTokens` is non-nil only for manual extended thinking
-    /// and informs the `max_tokens` floor.
-    private struct ResolvedThinking {
-        let thinking: AnthropicThinking?
-        let outputConfig: AnthropicOutputConfig?
-        let budgetTokens: Int?
-    }
-
-    private func resolveThinkingPayload(
-        level: ThinkingLevel,
-        strategy: AnthropicThinkingStrategy,
-        effortSupport: EffortLevelSupport
-    ) -> ResolvedThinking {
-        let effortValue: String? = effortSupport.supportsEffort
-            ? clampEffort(level: level, effortSupport: effortSupport)
-            : nil
-        let outputConfig = effortValue.map(AnthropicOutputConfig.init(effort:))
-
-        switch strategy {
-        case .manual:
-            // Legacy Claude: budget_tokens only. No effort param.
-            if level.isEnabled {
-                let budget = level.anthropicBudgetTokens
-                return ResolvedThinking(
-                    thinking: .enabled(budget: budget),
-                    outputConfig: nil,
-                    budgetTokens: budget
-                )
-            }
-            return ResolvedThinking(thinking: .disabled, outputConfig: nil, budgetTokens: nil)
-
-        case .manualWithEffort:
-            // Opus 4.5: manual extended thinking + effort.
-            if level.isEnabled {
-                let budget = level.anthropicBudgetTokens
-                return ResolvedThinking(
-                    thinking: .enabled(budget: budget),
-                    outputConfig: outputConfig,
-                    budgetTokens: budget
-                )
-            }
-            // Off: keep effort low so this model still respects the
-            // user's intent to minimise spend, but disable thinking.
-            return ResolvedThinking(
-                thinking: .disabled,
-                outputConfig: AnthropicOutputConfig(effort: "low"),
-                budgetTokens: nil
-            )
-
-        case .adaptive:
-            // Opus 4.6 / Sonnet 4.6 / Opus 4.7+: adaptive thinking + effort.
-            // Manual `enabled` would be rejected on Opus 4.7, so we never
-            // emit it for this strategy.
-            if level.isEnabled {
-                return ResolvedThinking(
-                    thinking: .adaptive,
-                    outputConfig: outputConfig,
-                    budgetTokens: nil
-                )
-            }
-            return ResolvedThinking(
-                thinking: .disabled,
-                outputConfig: AnthropicOutputConfig(effort: "low"),
-                budgetTokens: nil
-            )
-
-        case .effortSwitch:
-            // DeepSeek v4 in Anthropic-compat: explicit thinking switch +
-            // effort. Crucially: no `budget_tokens` (DeepSeek rejects it).
-            if level.isEnabled {
-                return ResolvedThinking(
-                    thinking: AnthropicThinking(type: "enabled", budgetTokens: nil),
-                    outputConfig: outputConfig,
-                    budgetTokens: nil
-                )
-            }
-            return ResolvedThinking(
-                thinking: .disabled,
-                outputConfig: AnthropicOutputConfig(effort: "low"),
-                budgetTokens: nil
-            )
-        }
-    }
-
-    /// Map a `ThinkingLevel` to the literal `effort` string accepted by the
-    /// model, downgrading `xhigh`/`max` when the model does not advertise
-    /// support. Returns nil for `.off`.
-    private func clampEffort(level: ThinkingLevel, effortSupport: EffortLevelSupport) -> String? {
-        guard let raw = level.anthropicEffort else { return nil }
-        switch level {
-        case .xhigh:
-            return effortSupport.supportsXHigh ? raw : "high"
-        case .max:
-            return effortSupport.supportsMax ? raw : "high"
-        default:
-            return raw
-        }
     }
 
     // MARK: - Helpers
