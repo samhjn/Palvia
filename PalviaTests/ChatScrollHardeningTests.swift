@@ -559,13 +559,24 @@ final class ScrollObserverGestureRaceTests: XCTestCase {
         withExtendedLifetime(coordinator) {}
     }
 
-    func testUserScrollingAwayCancelsAlreadyScheduledStreamingPin() async throws {
+    func testUserScrollingAwayCancelsAlreadyScheduledStreamingPin() async {
         let (state, coordinator, sv) = makeObservedPair(away: false)
+        let scrolledAway = expectation(description: "The display link publishes the user's scroll away")
+        withObservationTracking {
+            _ = state.userDidScrollAway
+        } onChange: {
+            scrolledAway.fulfill()
+        }
+
+        // Queue the pin and the gesture in the same frame, without yielding.
         sv.contentSize.height = 2000
         sv.gestureActive = true
         sv.contentOffset.y = 700
         sv.gestureActive = false
-        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(state.userDidScrollAway)
+
+        // Resuming on the main actor lets the entire frame, including any pin, finish.
+        await fulfillment(of: [scrolledAway], timeout: 5)
         XCTAssertTrue(state.userDidScrollAway)
         XCTAssertEqual(sv.contentOffset.y, 700, accuracy: 1)
         withExtendedLifetime(coordinator) {}

@@ -105,38 +105,17 @@ final class StreamCancelState: @unchecked Sendable {
 final class LLMService: @unchecked Sendable {
     let provider: LLMProvider
     private let modelNameOverride: String?
-    private let thinkingLevelOverride: ThinkingLevel?
+    private let overrides: AgentRequestOverrides
     private let urlSession: URLSession
     private let rateLimitRetryPolicy: LLMRateLimitRetryPolicy
     private let retrySleeper: @Sendable (TimeInterval) async throws -> Void
 
-    private var baseURL: String { provider.endpoint }
-    private var apiKey: String { provider.apiKey }
-    private var model: String { modelNameOverride ?? provider.modelName }
-    private var apiStyle: APIStyle { provider.apiStyle }
-
-    /// Model capabilities resolved for the effective model.
-    var effectiveCapabilities: ModelCapabilities {
-        provider.capabilities(for: model)
+    var requestSettings: ModelRequestSettings {
+        ModelRequestSettings(provider: provider, model: modelNameOverride ?? provider.modelName,
+                             overrides: overrides)
     }
 
-    /// Effective thinking level: agent override > model default from capabilities.
-    var effectiveThinkingLevel: ThinkingLevel {
-        thinkingLevelOverride ?? effectiveCapabilities.thinkingLevel
-    }
-
-    /// Effective max tokens: per-model override > provider default.
-    var effectiveMaxTokens: Int {
-        effectiveCapabilities.maxTokens ?? provider.maxTokens
-    }
-
-    /// Effective temperature: per-model override > provider default.
-    var effectiveTemperature: Double {
-        effectiveCapabilities.temperature ?? provider.temperature
-    }
-
-    /// Create the appropriate API adapter for this provider's API style.
-    private func createAdapter() -> LLMAPIAdapter {
+    private func createAdapter(for apiStyle: APIStyle) -> LLMAPIAdapter {
         let ctx = LLMAdapterContext(provider: provider)
         switch apiStyle {
         case .anthropic:
@@ -152,14 +131,14 @@ final class LLMService: @unchecked Sendable {
     init(
         provider: LLMProvider,
         modelNameOverride: String? = nil,
-        thinkingLevelOverride: ThinkingLevel? = nil,
+        overrides: AgentRequestOverrides = .init(),
         urlSession: URLSession = .shared,
         rateLimitRetryPolicy: LLMRateLimitRetryPolicy = .default,
         retrySleeper: (@Sendable (TimeInterval) async throws -> Void)? = nil
     ) {
         self.provider = provider
         self.modelNameOverride = modelNameOverride
-        self.thinkingLevelOverride = thinkingLevelOverride
+        self.overrides = overrides
         self.urlSession = urlSession
         self.rateLimitRetryPolicy = rateLimitRetryPolicy
         self.retrySleeper = retrySleeper ?? { seconds in
@@ -202,29 +181,24 @@ final class LLMService: @unchecked Sendable {
 
     func chatCompletion(
         messages: [LLMChatMessage],
-        tools: [LLMToolDefinition]? = nil
+        tools: [LLMToolDefinition]? = nil,
+        settings: ModelRequestSettings? = nil
     ) async throws -> LLMChatResponse {
-        try await chatCompletion(messages: messages, tools: tools, rateLimitRetry: 0)
+        try await chatCompletion(messages: messages, tools: tools, settings: settings ?? requestSettings, rateLimitRetry: 0)
     }
 
     private func chatCompletion(
         messages: [LLMChatMessage],
         tools: [LLMToolDefinition]?,
+        settings: ModelRequestSettings,
         rateLimitRetry: Int
     ) async throws -> LLMChatResponse {
-        let adapter = createAdapter()
-        let caps = effectiveCapabilities
+        let adapter = createAdapter(for: settings.apiStyle)
         let repairedMessages = ContextManager.repairDanglingToolCalls(in: messages)
-        let adaptedMessages = adaptVideoContentParts(in: repairedMessages)
+        let adaptedMessages = adaptVideoContentParts(in: repairedMessages, capabilities: settings.capabilities)
 
-        let urlRequest = try adapter.buildChatRequest(
-            model: model,
-            messages: adaptedMessages,
-            tools: tools,
-            maxTokens: effectiveMaxTokens,
-            temperature: effectiveTemperature,
-            capabilities: caps,
-            thinkingLevel: effectiveThinkingLevel
+        let urlRequest = try adapter.buildRequest(
+            settings: settings, messages: adaptedMessages, tools: tools, stream: false
         )
 
         let (data, response) = try await urlSession.data(for: urlRequest)
@@ -240,6 +214,7 @@ final class LLMService: @unchecked Sendable {
             return try await chatCompletion(
                 messages: messages,
                 tools: tools,
+                settings: settings,
                 rateLimitRetry: rateLimitRetry + 1
             )
         }
@@ -260,29 +235,24 @@ final class LLMService: @unchecked Sendable {
 
     func chatCompletionStream(
         messages: [LLMChatMessage],
-        tools: [LLMToolDefinition]? = nil
+        tools: [LLMToolDefinition]? = nil,
+        settings: ModelRequestSettings? = nil
     ) async throws -> (stream: AsyncStream<StreamChunk>, cancel: @Sendable () -> Void) {
-        try await chatCompletionStream(messages: messages, tools: tools, rateLimitRetry: 0)
+        try await chatCompletionStream(messages: messages, tools: tools, settings: settings ?? requestSettings, rateLimitRetry: 0)
     }
 
     private func chatCompletionStream(
         messages: [LLMChatMessage],
         tools: [LLMToolDefinition]?,
+        settings: ModelRequestSettings,
         rateLimitRetry: Int
     ) async throws -> (stream: AsyncStream<StreamChunk>, cancel: @Sendable () -> Void) {
-        let adapter = createAdapter()
-        let caps = effectiveCapabilities
+        let adapter = createAdapter(for: settings.apiStyle)
         let repairedMessages = ContextManager.repairDanglingToolCalls(in: messages)
-        let adaptedMessages = adaptVideoContentParts(in: repairedMessages)
+        let adaptedMessages = adaptVideoContentParts(in: repairedMessages, capabilities: settings.capabilities)
 
-        let urlRequest = try adapter.buildStreamRequest(
-            model: model,
-            messages: adaptedMessages,
-            tools: tools,
-            maxTokens: effectiveMaxTokens,
-            temperature: effectiveTemperature,
-            capabilities: caps,
-            thinkingLevel: effectiveThinkingLevel
+        let urlRequest = try adapter.buildRequest(
+            settings: settings, messages: adaptedMessages, tools: tools, stream: true
         )
 
         let (bytes, response) = try await urlSession.bytes(for: urlRequest)
@@ -303,6 +273,7 @@ final class LLMService: @unchecked Sendable {
                 return try await chatCompletionStream(
                     messages: messages,
                     tools: tools,
+                    settings: settings,
                     rateLimitRetry: rateLimitRetry + 1
                 )
             }
@@ -360,8 +331,7 @@ final class LLMService: @unchecked Sendable {
     /// - Gemini (supportsVideoInput): converts `.videoURL` to `.imageURL` (Gemini accepts video
     ///   data URIs through the `image_url` content type in OpenAI-compatible mode).
     /// - Models without video support: strips `.videoURL` parts as a safety net.
-    private func adaptVideoContentParts(in messages: [LLMChatMessage]) -> [LLMChatMessage] {
-        let caps = effectiveCapabilities
+    private func adaptVideoContentParts(in messages: [LLMChatMessage], capabilities caps: ModelCapabilities) -> [LLMChatMessage] {
         return messages.map { msg in
             guard let parts = msg.contentParts, parts.contains(where: { if case .videoURL = $0 { return true }; return false }) else {
                 return msg

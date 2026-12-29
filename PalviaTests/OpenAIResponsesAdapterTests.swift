@@ -12,14 +12,12 @@ final class OpenAIResponsesAdapterTests: XCTestCase {
     }
 
     func testBuildChatRequestUsesResponsesEndpointAndSchema() throws {
-        let request = try makeAdapter().buildChatRequest(
-            model: "gpt-5.4",
+        let request = try makeAdapter().buildRequest(
+            settings: ModelRequestSettings(model: "gpt-5.4", apiStyle: .openAIResponses, capabilities: .default,
+                                           providerOutput: 1234, providerTemperature: 0.25, overrides: .init(thinking: .high)),
             messages: [.system("Be concise"), .user("Hello")],
             tools: nil,
-            maxTokens: 1234,
-            temperature: 0.25,
-            capabilities: .default,
-            thinkingLevel: .high
+            stream: false
         )
 
         XCTAssertEqual(request.url?.absoluteString, "https://api.openai.com/v1/responses")
@@ -51,8 +49,9 @@ final class OpenAIResponsesAdapterTests: XCTestCase {
             properties: ["query": ToolDefinitionBuilder.stringParam("Query")],
             required: ["query"]
         )
-        let request = try makeAdapter().buildStreamRequest(
-            model: "gpt-5.4",
+        let request = try makeAdapter().buildRequest(
+            settings: ModelRequestSettings(model: "gpt-5.4", apiStyle: .openAIResponses, capabilities: .default,
+                                           providerOutput: 2000, providerTemperature: 0.7, overrides: .init(thinking: .off)),
             messages: [
                 LLMChatMessage(role: .user, contentParts: [
                     .text("Describe"),
@@ -62,10 +61,7 @@ final class OpenAIResponsesAdapterTests: XCTestCase {
                 .tool(content: "result", toolCallId: "call_1")
             ],
             tools: [tool],
-            maxTokens: 2000,
-            temperature: 0.7,
-            capabilities: .default,
-            thinkingLevel: .off
+            stream: true
         )
 
         XCTAssertEqual(request.url?.absoluteString, "https://api.openai.com/v1/responses")
@@ -180,14 +176,12 @@ final class OpenAIResponsesAdapterTests: XCTestCase {
 
     func testOpenAICompatibleStillUsesChatCompletions() throws {
         let adapter = OpenAIAdapter(context: LLMAdapterContext(baseURL: "https://openrouter.ai/api/v1", apiKey: "k"))
-        let request = try adapter.buildChatRequest(
-            model: "openai/gpt-5.4",
+        let request = try adapter.buildRequest(
+            settings: ModelRequestSettings(model: "openai/gpt-5.4", apiStyle: .openAI, capabilities: .default,
+                                           providerOutput: 100, providerTemperature: 0.7, overrides: .init(thinking: .off)),
             messages: [.user("Hello")],
             tools: nil,
-            maxTokens: 100,
-            temperature: 0.7,
-            capabilities: .default,
-            thinkingLevel: .off
+            stream: false
         )
 
         XCTAssertEqual(request.url?.absoluteString, "https://openrouter.ai/api/v1/chat/completions")

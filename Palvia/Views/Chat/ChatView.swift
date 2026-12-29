@@ -8,6 +8,7 @@ struct ChatView: View {
     @State private var showTitleEditor = false
     @State private var editingTitle = ""
     @State private var showTokenStats = false
+    @State private var showRequestSettings = false
     @State private var tokenStats = TokenStatistics()
 
     var body: some View {
@@ -73,6 +74,11 @@ struct ChatView: View {
                         } label: {
                             Label(L10n.TokenStats.menuLabel, systemImage: "chart.bar.xaxis")
                         }
+                        Button {
+                            showRequestSettings = true
+                        } label: {
+                            Label(L10n.Request.title, systemImage: "slider.horizontal.3")
+                        }
                     }
 
                     Section {
@@ -112,6 +118,35 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showTokenStats) {
             TokenAnalyticsView(stats: tokenStats)
+        }
+        .sheet(isPresented: $showRequestSettings) {
+            NavigationStack {
+                List {
+                    if let settings = vm.lastRequestSettings {
+                        Section(L10n.Request.last) {
+                            Text(vm.activeModelName ?? settings.model).fontWeight(.medium)
+                            ModelRequestSettingsView(settings: settings)
+                        }
+                    }
+                    if let agent = session.agent {
+                        AgentRequestSettingsSection(agent: agent, isAgentEditor: false)
+                        Section(L10n.ModelConfig.contextCompression) {
+                            ModelRequestSettingsView.row(
+                                L10n.ModelConfig.compressionThreshold,
+                                L10n.Provider.tokenCount(agent.effectiveCompressionThreshold),
+                                agent.compressionThreshold > 0 ? L10n.Request.agent : L10n.Request.app
+                            )
+                        }
+                    }
+                }
+                .navigationTitle(L10n.Request.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.Common.done) { showRequestSettings = false }
+                    }
+                }
+            }
         }
     }
 }

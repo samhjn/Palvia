@@ -12,25 +12,22 @@ final class OpenAIResponsesAdapter: LLMAPIAdapter, @unchecked Sendable {
         self.context = context
     }
 
-    // MARK: - Non-streaming
+    // MARK: - Requests
 
-    func buildChatRequest(
-        model: String,
+    func buildRequest(
+        settings: ModelRequestSettings,
         messages: [LLMChatMessage],
         tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
+        stream: Bool
     ) throws -> URLRequest {
         let request = OpenAIResponsesRequest(
-            model: model,
+            model: settings.model,
             input: OpenAIResponsesInputMapper.inputItems(from: messages),
             tools: OpenAIResponsesInputMapper.tools(from: tools),
-            stream: false,
-            maxOutputTokens: maxTokens,
-            temperature: temperature,
-            reasoning: thinkingLevel.openAIReasoningEffort.map { OpenAIResponsesReasoning(effort: $0) }
+            stream: stream,
+            maxOutputTokens: settings.outputLimit,
+            temperature: settings.temperature,
+            reasoning: settings.effort.map { OpenAIResponsesReasoning(effort: $0) }
         )
         let bodyData = try APIRequestBuilder.stableJSONEncoder.encode(request)
         return try APIRequestBuilder.jsonPOST(
@@ -48,34 +45,6 @@ final class OpenAIResponsesAdapter: LLMAPIAdapter, @unchecked Sendable {
     }
 
     // MARK: - Streaming
-
-    func buildStreamRequest(
-        model: String,
-        messages: [LLMChatMessage],
-        tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
-    ) throws -> URLRequest {
-        let request = OpenAIResponsesRequest(
-            model: model,
-            input: OpenAIResponsesInputMapper.inputItems(from: messages),
-            tools: OpenAIResponsesInputMapper.tools(from: tools),
-            stream: true,
-            maxOutputTokens: maxTokens,
-            temperature: temperature,
-            reasoning: thinkingLevel.openAIReasoningEffort.map { OpenAIResponsesReasoning(effort: $0) }
-        )
-        let bodyData = try APIRequestBuilder.stableJSONEncoder.encode(request)
-        return try APIRequestBuilder.jsonPOST(
-            base: context.baseURL,
-            path: "/responses",
-            apiKey: context.apiKey,
-            style: .openAIResponses,
-            body: bodyData
-        )
-    }
 
     func processStreamEvent(_ event: SSEEvent) -> [StreamChunk] {
         switch event {

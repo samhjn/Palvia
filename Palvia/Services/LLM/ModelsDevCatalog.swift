@@ -121,10 +121,7 @@ struct ModelsDevModel: Decodable, Identifiable {
         let output: [String]?
     }
 
-    struct Limit: Decodable {
-        let context: Int?
-        let output: Int?
-    }
+    typealias Limit = ModelCapabilities.CatalogLimits
 
     enum CodingKeys: String, CodingKey {
         case id, name, family, reasoning, temperature, knowledge, modalities, limit
@@ -178,11 +175,11 @@ struct ModelsDevModel: Decodable, Identifiable {
     ///
     /// Starts from the existing name-based inference (which seeds sensible
     /// thinking-level defaults for Claude / DeepSeek) and then overlays the
-    /// authoritative Models.dev flags. Modality data wins over name guesses;
-    /// `tool_call` and `reasoning` only ever *add* capability so a curated
-    /// `true` never silently disables a model the heuristic already trusted.
+    /// Models.dev flags. Limits describe model capacity, not preferred request sizes.
     func capabilities() -> ModelCapabilities {
         var caps = ModelCapabilities.inferred(from: id)
+        caps.supportsTemperature = temperature
+        caps.catalogLimits = limit
 
         if modalities != nil {
             caps.supportsVision = supportsImageInput || supportsVideoInput
@@ -210,6 +207,14 @@ struct ModelsDevModel: Decodable, Identifiable {
         }
 
         return caps
+    }
+}
+
+extension ModelCapabilities {
+    /// Refresh catalog data without replacing settings already chosen for this model.
+    mutating func refreshCatalog(from imported: ModelCapabilities) {
+        supportsTemperature = imported.supportsTemperature
+        catalogLimits = imported.catalogLimits
     }
 }
 

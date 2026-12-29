@@ -26,6 +26,7 @@
 "common.create" = "作成";
 "common.edit" = "編集";
 "common.done" = "完了";
+"common.clear" = "クリア";
 "common.copy" = "コピー";
 "common.copied" = "コピー済み";
 "common.dismiss" = "閉じる";
@@ -65,7 +66,7 @@
 "chat.noCompressModel" = "圧縮に使用できるモデルがありません";
 "chat.sessionBlocked" = "「%@」が処理中です。同一エージェントでは同時に1つのアクティブセッションのみ許可されます。";
 "chat.compressionInfo" = "コンテキスト ≈%@ / %@ | %d件（%d件圧縮済み）";
-"chat.tokenUsage" = "%@ / %@ tokens";
+"chat.tokenUsage" = "コンテキスト %@ / 圧縮しきい値 %@ トークン";
 "chat.messageStats" = "%d件（%d件圧縮済み）";
 "chat.pendingCompression" = "%d件を圧縮中";
 "chat.compressedBadge" = "%d件圧縮済み";
@@ -113,7 +114,6 @@
 "tokenStats.title" = "トークン分析";
 "tokenStats.sectionBilled" = "課金対象の使用量";
 "tokenStats.sectionComposition" = "コンテキスト構成";
-"tokenStats.sectionContext" = "コンテキストウィンドウ";
 "tokenStats.input" = "入力";
 "tokenStats.output" = "出力";
 "tokenStats.total" = "合計";
@@ -126,9 +126,9 @@
 "tokenStats.roleAssistant" = "アシスタント";
 "tokenStats.roleTool" = "ツール";
 "tokenStats.estimatedTotal" = "推定合計";
-"tokenStats.activeContext" = "アクティブなコンテキスト";
+"tokenStats.activeContext" = "現在のコンテキスト（推定トークン数）";
 "tokenStats.messages" = "%d 件のメッセージ";
-"tokenStats.billedNote" = "プロバイダー報告値。1ターン内の全 API 呼び出し（ツール呼び出しのラウンドを含む）を合算しています。";
+"tokenStats.billedNote" = "ツール呼び出しや続きの生成を含む、会話全体のプロバイダー報告値です。入力はモデルが受け取った内容、出力はモデルが生成した内容です。";
 "tokenStats.estimatedNote" = "ローカルのトークナイザーによる推定値です。";
 "tokenStats.noUsage" = "課金対象のトークン使用量はまだありません。メッセージを送信すると、プロバイダー報告の分析が表示されます。";
 "tokenStats.sectionEstimatedUsage" = "ローカル使用量の推定";
@@ -203,6 +203,31 @@
 // MARK: - Model Config
 "modelConfig.title" = "モデル設定";
 "modelConfig.globalDefault" = "グローバルデフォルト";
+"request.title" = "適用される設定";
+"request.next" = "次のリクエスト";
+"request.last" = "前回のリクエスト";
+"request.app" = "アプリの既定値";
+"request.provider" = "プロバイダの既定値";
+"request.model" = "モデル設定";
+"request.agent" = "エージェント設定";
+"request.thinking" = "思考モードで調整";
+"request.unsupported" = "モデルが非対応";
+"request.noTemperature" = "models.dev で非対応";
+"request.temperature" = "温度";
+"request.custom" = "カスタム";
+"request.omit" = "送信しない";
+"request.omitted" = "送信なし";
+"request.apiDefault" = "API の既定値";
+"request.context" = "コンテキスト長";
+"request.input" = "最大入力";
+"request.output" = "最大出力";
+"request.reference" = "models.dev の参考上限";
+"request.beforeAgent" = "モデルのデフォルト設定です。エージェントごとに各項目を変更できます。";
+"request.followModel" = "モデルに従う";
+"request.applyValue" = "数値を適用";
+"request.agentNote" = "各項目をタップすると、このエージェントのメインモデルとフォールバックモデルにのみ変更が適用されます。「モデルに従う」で項目ごとに元に戻せます。";
+"request.sourceNote" = "モデルを順に試します。各項目の下に設定元を表示します。入力予算は端末での推定値です。";
+
 "modelConfig.primaryModel" = "プライマリモデル";
 "modelConfig.primaryModelFooter" = "このエージェントとの会話に使用されるメインモデルです。";
 "modelConfig.noFallback" = "フォールバックモデル未設定";
@@ -213,20 +238,16 @@
 "modelConfig.subAgentModel" = "サブエージェントモデル";
 "modelConfig.subAgentDefault" = "サブエージェントデフォルト";
 "modelConfig.subAgentFooter" = "このエージェントが作成するサブエージェントのデフォルトモデルです。";
-"modelConfig.compressionThreshold" = "圧縮しきい値（トークン）";
-"modelConfig.defaultThreshold" = "デフォルト（%d）";
+"modelConfig.compressionThreshold" = "圧縮しきい値";
+"modelConfig.minimumThreshold" = "%@ 以上の整数を入力してください。";
 "modelConfig.systemDefault" = "0 = システムデフォルト";
 "modelConfig.resetDefault" = "デフォルトに戻す";
-"modelConfig.contextCompression" = "コンテキスト圧縮";
-"modelConfig.compressionFooter" = "セッションの累計トークンがこのしきい値を超えると、古いメッセージが自動的に要約に圧縮されます。値を上げるとより多くの元のコンテキストが保持されますが、APIコストが増加します。";
+"modelConfig.contextCompression" = "コンテキストの自動圧縮";
+"modelConfig.compressionFooter" = "送信前に、要約と未圧縮のメッセージの合計トークン数を推定します。しきい値を超えると古いメッセージの要約を試みます。しきい値を上げると圧縮が遅くなりますが、モデルの入力上限は変わりません。";
 "modelConfig.noToolUse" = "%@ — ツール使用非対応";
 "modelConfig.noModels" = "利用可能なモデルがありません — 設定でプロバイダーを構成してください";
-"modelConfig.override" = "（上書き）";
-"modelConfig.primary" = "プライマリ";
 "modelConfig.fallback" = "フォールバック";
 "modelConfig.subAgent" = "サブエージェント";
-"modelConfig.resolutionOrder" = "解決順序";
-"modelConfig.resolutionFooter" = "モデルはこの順序で試行されます。同じプロバイダーが異なるモデルで複数回表示される場合があります。";
 "modelConfig.modelWhitelist" = "モデルホワイトリスト";
 "modelConfig.whitelistAllModels" = "すべての利用可能なモデルを許可";
 "modelConfig.addToWhitelist" = "ホワイトリストに追加";
@@ -236,8 +257,6 @@
 "modelConfig.whitelistMissingPrimary" = "プライマリモデルがホワイトリストにありません — メッセージ送信に失敗します";
 "modelConfig.whitelistMissingSubAgent" = "サブエージェントのデフォルトモデルがホワイトリストにありません";
 "modelConfig.thinkingLevel" = "思考レベル";
-"modelConfig.thinkingLevelUseModelDefault" = "モデルのデフォルトを使用";
-"modelConfig.thinkingLevelFooter" = "このエージェントのモデルデフォルト思考レベルを上書きします。Extra High は Opus 4.7 または DeepSeek v4 のみ。Max は Opus 4.5+、Sonnet 4.6+ または DeepSeek v4 が必要です。サポート外のレベルはリクエスト時に自動的に丸められます。";
 "modelConfig.imageProvider" = "画像生成モデル";
 "modelConfig.imageProviderNone" = "無効";
 "modelConfig.imageGenerationHeader" = "画像生成";
@@ -409,10 +428,19 @@
 "provider.enableAll" = "すべて有効化";
 "provider.remoteModels" = "リモートモデル";
 "provider.remoteModelsFooter" = "APIエンドポイントからモデルを取得し、必要なものを有効にします。";
-"provider.maxTokens" = "最大トークン数：%d";
+"provider.inputContextBudget" = "入力コンテキストの予算";
+"provider.tokenCount" = "%@ トークン";
+"provider.tokenPresets" = "よく使う値（トークン）";
+"provider.inputContextNote" = "推定トークン数をもとにシステムプロンプト、要約、直近のメッセージを残します。";
+"provider.inputBudgetHint" = "ツールや最新メッセージによって予算を超えることがあります。自動圧縮のしきい値はエージェントごとに設定します。";
+"provider.outputTokenLimit" = "1回の出力上限";
+"provider.outputTokenNote" = "返信の長さを制限します。推論を含むモデルもあります。";
+"provider.thinkingOutputNote" = "思考を有効にすると、推論に必要な分だけ上限が自動的に引き上げられることがあります。";
+"provider.outputTokenRange" = "出力上限には %@ 以上 %@ 以下の整数を入力してください。";
+"provider.followProvider" = "プロバイダの設定を使用";
 "provider.thinkingBudget" = "思考バジェット：%d";
 "provider.thinkingBudgetFooter" = "拡張思考/推論のトークンバジェット。max_tokensはこの値より大きくなるように自動調整されます。";
-"provider.parameters" = "パラメータ";
+"provider.parameters" = "デフォルトのパラメータ";
 "provider.supportsVision" = "ビジョン対応";
 "provider.supportsVisionFooter" = "このモデルが画像入力に対応している場合は有効にしてください（例：GPT-4o、Claude 3.5 Sonnet）";
 "provider.supportsVideoInput" = "動画入力対応";
@@ -443,10 +471,8 @@
 "provider.thinkingLevelMaxSuffix" = "Opus 4.5+ / Sonnet 4.6+ / DeepSeek v4";
 "provider.thinkingLevelXHighSuffixOpenAI" = "DeepSeek v4（他は High）";
 "provider.thinkingLevelMaxSuffixOpenAI" = "DeepSeek v4（他は High）";
-"provider.perModelMaxTokens" = "最大トークン数を上書き";
 "provider.temperature" = "温度：%.2f";
-"provider.perModelTemperature" = "温度を上書き";
-"provider.parametersFooter" = "全モデルのデフォルト値です。上の「有効なモデル」セクションでモデルごとに上書きできます。";
+"provider.parametersFooter" = "下のモデルを展開すると、入力予算、出力上限、温度を個別に設定できます。";
 "provider.providerType" = "プロバイダー種別";
 "provider.providerType.llm" = "LLM（チャット）";
 "provider.providerType.image" = "画像生成 (実験的)";
@@ -475,7 +501,7 @@
 "provider.modelsDev.selectAll" = "すべて選択";
 "provider.modelsDev.deselectAll" = "選択を解除";
 "provider.modelsDev.noEndpoint" = "手動で設定";
-"provider.modelsDev.importFooter" = "エンドポイントとプロトコルは Models.dev から自動入力されます。インポート後に API キーを追加してください。";
+"provider.modelsDev.importFooter" = "インポート時にエンドポイントとプロトコルが入力され、既存のモデルの設定は保持されます。インポート後に API キーを追加してください。";
 
 // MARK: - Skills
 "skills.title" = "スキル";

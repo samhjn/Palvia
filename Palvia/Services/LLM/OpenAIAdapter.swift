@@ -13,30 +13,27 @@ final class OpenAIAdapter: LLMAPIAdapter, @unchecked Sendable {
         self.context = context
     }
 
-    // MARK: - Non-streaming
+    // MARK: - Requests
 
-    func buildChatRequest(
-        model: String,
+    func buildRequest(
+        settings: ModelRequestSettings,
         messages: [LLMChatMessage],
         tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
+        stream: Bool
     ) throws -> URLRequest {
-        let modalities: [String]? = capabilities.imageGenerationMode == .chatInline ? ["image", "text"] : nil
-        let (effortValue, thinkingSwitch) = openAIEffortFields(model: model, level: thinkingLevel)
+        if stream { toolAccum = ToolCallAccumulator() }
         let request = LLMChatRequest(
-            model: model,
+            model: settings.model,
             messages: messages,
             tools: tools?.isEmpty == true ? nil : tools,
             toolChoice: (tools != nil && tools?.isEmpty == false) ? .auto : nil,
-            stream: false,
-            maxTokens: maxTokens,
-            temperature: temperature,
-            modalities: modalities,
-            reasoningEffort: effortValue,
-            thinking: thinkingSwitch
+            stream: stream,
+            streamOptions: stream ? LLMStreamOptions(includeUsage: true) : nil,
+            maxTokens: settings.outputLimit,
+            temperature: settings.temperature,
+            modalities: settings.capabilities.imageGenerationMode == .chatInline ? ["image", "text"] : nil,
+            reasoningEffort: settings.effort,
+            thinking: settings.openAIThinking
         )
 
         let bodyData = try APIRequestBuilder.stableJSONEncoder.encode(request)
@@ -47,22 +44,6 @@ final class OpenAIAdapter: LLMAPIAdapter, @unchecked Sendable {
             style: .openAI,
             body: bodyData
         )
-    }
-
-    /// Pick the right `reasoning_effort` value and optional `thinking`
-    /// switch for this model. DeepSeek v4 takes the unclamped `xhigh`/`max`
-    /// levels and an explicit thinking switch (default-on otherwise leaks);
-    /// plain o-series collapses xhigh/max to `"high"` and never sends the
-    /// switch (unknown fields = 400 on most other endpoints).
-    private func openAIEffortFields(model: String, level: ThinkingLevel)
-        -> (effort: String?, thinking: OpenAIThinkingSwitch?)
-    {
-        let support = EffortLevelSupport.forModel(model, apiStyle: .openAI)
-        if support.supportsExplicitThinkingSwitch {
-            let switchField: OpenAIThinkingSwitch = level.isEnabled ? .enabled : .disabled
-            return (level.anthropicEffort, switchField)
-        }
-        return (level.openAIReasoningEffort, nil)
     }
 
     func parseChatResponse(data: Data) throws -> LLMChatResponse {
@@ -70,42 +51,6 @@ final class OpenAIAdapter: LLMAPIAdapter, @unchecked Sendable {
     }
 
     // MARK: - Streaming
-
-    func buildStreamRequest(
-        model: String,
-        messages: [LLMChatMessage],
-        tools: [LLMToolDefinition]?,
-        maxTokens: Int,
-        temperature: Double,
-        capabilities: ModelCapabilities,
-        thinkingLevel: ThinkingLevel
-    ) throws -> URLRequest {
-        toolAccum = ToolCallAccumulator()
-        let modalities: [String]? = capabilities.imageGenerationMode == .chatInline ? ["image", "text"] : nil
-        let (effortValue, thinkingSwitch) = openAIEffortFields(model: model, level: thinkingLevel)
-        let request = LLMChatRequest(
-            model: model,
-            messages: messages,
-            tools: tools?.isEmpty == true ? nil : tools,
-            toolChoice: (tools != nil && tools?.isEmpty == false) ? .auto : nil,
-            stream: true,
-            streamOptions: LLMStreamOptions(includeUsage: true),
-            maxTokens: maxTokens,
-            temperature: temperature,
-            modalities: modalities,
-            reasoningEffort: effortValue,
-            thinking: thinkingSwitch
-        )
-
-        let bodyData = try APIRequestBuilder.stableJSONEncoder.encode(request)
-        return try APIRequestBuilder.jsonPOST(
-            base: context.baseURL,
-            path: "/chat/completions",
-            apiKey: context.apiKey,
-            style: .openAI,
-            body: bodyData
-        )
-    }
 
     func processStreamEvent(_ event: SSEEvent) -> [StreamChunk] {
         switch event {

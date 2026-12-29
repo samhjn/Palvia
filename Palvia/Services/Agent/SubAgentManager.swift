@@ -147,29 +147,23 @@ final class SubAgentManager {
     ) async throws -> SubAgentResponse {
         let router = ModelRouter(modelContext: modelContext)
         let promptBuilder = PromptBuilder()
-        let contextManager = ContextManager()
         let fnRouter = FunctionCallRouter(agent: subAgent, modelContext: modelContext, sessionId: session.id, nestingDepth: nestingDepth + 1)
-
-        let caps = router.primaryModelCapabilities(for: subAgent)
 
         for _ in 0..<maxRounds {
             guard !Task.isCancelled else { throw CancellationError() }
 
             let promptSections = promptBuilder.systemPromptSections(for: subAgent, isSubAgent: true)
             let systemPrompt = promptSections.map(\.text).joined(separator: "\n\n---\n\n")
-            var messages = contextManager.buildContextWindow(session: session, systemPrompt: systemPrompt)
-            ChatViewModel.stripUnsupportedModalities(from: &messages, capabilities: caps)
 
-            let toolDefs = ToolDefinitions.tools(for: subAgent, supportsVision: caps.supportsVision)
-
-            let (response, _, capabilities) = try await router.chatCompletionWithFailover(
+            let (response, _, toolDefs) = try await router.chatCompletionWithFailover(
                 agent: subAgent,
-                messages: messages,
-                tools: toolDefs
+                messages: { settings in
+                    ChatViewModel.prepareContext(for: settings, session: session, systemPrompt: systemPrompt).messages
+                }
             )
             TokenStatistics.recordPerTurnOverhead(
                 on: session, promptSections: promptSections, systemPrompt: systemPrompt,
-                tools: capabilities.supportsToolUse ? toolDefs : []
+                tools: toolDefs
             )
 
             guard !Task.isCancelled else { throw CancellationError() }

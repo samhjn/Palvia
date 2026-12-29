@@ -26,6 +26,7 @@
 "common.create" = "생성";
 "common.edit" = "편집";
 "common.done" = "완료";
+"common.clear" = "지우기";
 "common.copy" = "복사";
 "common.copied" = "복사됨";
 "common.dismiss" = "닫기";
@@ -65,7 +66,7 @@
 "chat.noCompressModel" = "압축에 사용 가능한 모델이 없습니다";
 "chat.sessionBlocked" = "「%@」이(가) 처리 중입니다. 동일 에이전트당 하나의 활성 세션만 허용됩니다.";
 "chat.compressionInfo" = "컨텍스트 ≈%@ / %@ | %d개 메시지 (%d개 압축됨)";
-"chat.tokenUsage" = "%@ / %@ tokens";
+"chat.tokenUsage" = "컨텍스트 %@ / 압축 임계값 %@ 토큰";
 "chat.messageStats" = "%d개 메시지 (%d개 압축됨)";
 "chat.pendingCompression" = "%d개 메시지 압축 중";
 "chat.compressedBadge" = "%d개 압축됨";
@@ -113,7 +114,6 @@
 "tokenStats.title" = "토큰 분석";
 "tokenStats.sectionBilled" = "청구 사용량";
 "tokenStats.sectionComposition" = "컨텍스트 구성";
-"tokenStats.sectionContext" = "컨텍스트 창";
 "tokenStats.input" = "입력";
 "tokenStats.output" = "출력";
 "tokenStats.total" = "합계";
@@ -126,9 +126,9 @@
 "tokenStats.roleAssistant" = "어시스턴트";
 "tokenStats.roleTool" = "도구";
 "tokenStats.estimatedTotal" = "추정 합계";
-"tokenStats.activeContext" = "활성 컨텍스트";
+"tokenStats.activeContext" = "현재 컨텍스트 (예상 토큰 수)";
 "tokenStats.messages" = "메시지 %d개";
-"tokenStats.billedNote" = "제공업체가 보고한 값이며, 한 턴의 모든 API 호출(도구 호출 라운드 포함)을 합산했습니다.";
+"tokenStats.billedNote" = "도구 호출과 이어 쓰기를 포함해 제공업체가 보고한 대화 전체의 합계입니다. 입력은 모델이 받은 내용이고 출력은 모델이 생성한 내용입니다.";
 "tokenStats.estimatedNote" = "로컬 토크나이저로 추정한 값입니다.";
 "tokenStats.noUsage" = "아직 청구된 토큰 사용량이 없습니다. 메시지를 보내면 제공업체가 보고한 분석을 볼 수 있습니다.";
 "tokenStats.sectionEstimatedUsage" = "로컬 사용량 추정";
@@ -203,6 +203,31 @@
 // MARK: - Model Config
 "modelConfig.title" = "모델 설정";
 "modelConfig.globalDefault" = "전역 기본";
+"request.title" = "적용되는 설정";
+"request.next" = "다음 요청";
+"request.last" = "이전 요청";
+"request.app" = "앱 기본값";
+"request.provider" = "제공자 기본값";
+"request.model" = "모델 설정";
+"request.agent" = "에이전트 설정";
+"request.thinking" = "사고 모드에 맞춰 조정";
+"request.unsupported" = "모델에서 지원 안 함";
+"request.noTemperature" = "models.dev에서 미지원으로 표시";
+"request.temperature" = "온도";
+"request.custom" = "직접 설정";
+"request.omit" = "전송 안 함";
+"request.omitted" = "전송하지 않음";
+"request.apiDefault" = "API 기본값";
+"request.context" = "컨텍스트 크기";
+"request.input" = "최대 입력";
+"request.output" = "최대 출력";
+"request.reference" = "models.dev 한도 참고값";
+"request.beforeAgent" = "모델의 기본 설정입니다. 에이전트별로 각 항목을 변경할 수 있습니다.";
+"request.followModel" = "모델 기본값 사용";
+"request.applyValue" = "값 적용";
+"request.agentNote" = "항목을 탭하면 이 에이전트의 기본 모델과 대체 모델에만 변경 사항이 적용됩니다. ‘모델 기본값 사용’을 선택하면 해당 항목만 초기화됩니다.";
+"request.sourceNote" = "모델은 순서대로 시도합니다. 각 값 아래에 설정 출처가 표시됩니다. 입력 예산은 기기에서 추정합니다.";
+
 "modelConfig.primaryModel" = "기본 모델";
 "modelConfig.primaryModelFooter" = "이 에이전트와의 대화에 사용되는 주요 모델입니다.";
 "modelConfig.noFallback" = "폴백 모델 미설정";
@@ -213,20 +238,16 @@
 "modelConfig.subAgentModel" = "서브 에이전트 모델";
 "modelConfig.subAgentDefault" = "서브 에이전트 기본";
 "modelConfig.subAgentFooter" = "이 에이전트가 생성하는 서브 에이전트의 기본 모델입니다.";
-"modelConfig.compressionThreshold" = "압축 임계값 (토큰)";
-"modelConfig.defaultThreshold" = "기본 (%d)";
+"modelConfig.compressionThreshold" = "압축 임계값";
+"modelConfig.minimumThreshold" = "%@ 이상의 정수를 입력하세요.";
 "modelConfig.systemDefault" = "0 = 시스템 기본";
 "modelConfig.resetDefault" = "기본값으로 복원";
-"modelConfig.contextCompression" = "컨텍스트 압축";
-"modelConfig.compressionFooter" = "세션의 누적 토큰이 이 임계값을 초과하면 이전 메시지가 자동으로 요약으로 압축됩니다. 값을 높이면 더 많은 원본 컨텍스트가 보존되지만 API 비용이 증가합니다.";
+"modelConfig.contextCompression" = "컨텍스트 자동 압축";
+"modelConfig.compressionFooter" = "전송 전에 요약과 압축하지 않은 메시지의 토큰 수를 추정합니다. 임계값을 넘으면 이전 메시지를 요약하려고 시도합니다. 임계값을 높이면 압축 시점이 늦어지며 모델의 입력 한도는 그대로입니다.";
 "modelConfig.noToolUse" = "%@ — 도구 사용 미지원";
 "modelConfig.noModels" = "사용 가능한 모델이 없습니다 — 설정에서 제공자를 구성하세요";
-"modelConfig.override" = "(재정의)";
-"modelConfig.primary" = "기본";
 "modelConfig.fallback" = "폴백";
 "modelConfig.subAgent" = "서브 에이전트";
-"modelConfig.resolutionOrder" = "해결 순서";
-"modelConfig.resolutionFooter" = "모델은 이 순서대로 시도됩니다. 동일 제공자가 다른 모델로 여러 번 나타날 수 있습니다.";
 "modelConfig.modelWhitelist" = "모델 화이트리스트";
 "modelConfig.whitelistAllModels" = "사용 가능한 모든 모델 허용";
 "modelConfig.addToWhitelist" = "화이트리스트에 추가";
@@ -236,8 +257,6 @@
 "modelConfig.whitelistMissingPrimary" = "기본 모델이 화이트리스트에 없습니다 — 메시지 전송에 실패합니다";
 "modelConfig.whitelistMissingSubAgent" = "서브 에이전트 기본 모델이 화이트리스트에 없습니다";
 "modelConfig.thinkingLevel" = "사고 레벨";
-"modelConfig.thinkingLevelUseModelDefault" = "모델 기본값 사용";
-"modelConfig.thinkingLevelFooter" = "이 에이전트의 모델 기본 사고 레벨을 재정의합니다. Extra High는 Opus 4.7 또는 DeepSeek v4에서만 지원됩니다. Max는 Opus 4.5+, Sonnet 4.6+ 또는 DeepSeek v4가 필요합니다. 지원되지 않는 레벨은 요청 시 자동으로 조정됩니다.";
 "modelConfig.imageProvider" = "이미지 생성 모델";
 "modelConfig.imageProviderNone" = "비활성화";
 "modelConfig.imageGenerationHeader" = "이미지 생성";
@@ -409,10 +428,19 @@
 "provider.enableAll" = "모두 활성화";
 "provider.remoteModels" = "원격 모델";
 "provider.remoteModelsFooter" = "API 엔드포인트에서 모델을 가져온 다음 필요한 모델을 활성화하세요.";
-"provider.maxTokens" = "최대 토큰: %d";
+"provider.inputContextBudget" = "입력 컨텍스트 예산";
+"provider.tokenCount" = "%@ 토큰";
+"provider.tokenPresets" = "자주 쓰는 값 (토큰)";
+"provider.inputContextNote" = "예상 토큰 수에 따라 시스템 프롬프트, 요약, 최근 메시지를 유지합니다.";
+"provider.inputBudgetHint" = "도구와 최신 메시지로 인해 실제 입력이 예산을 초과할 수 있습니다. 자동 압축 임계값은 에이전트별로 설정합니다.";
+"provider.outputTokenLimit" = "요청당 출력 한도";
+"provider.outputTokenNote" = "답변 길이를 제한합니다. 일부 모델은 추론 토큰도 포함합니다.";
+"provider.thinkingOutputNote" = "생각 모드를 켜면 추론에 필요한 만큼 Palvia가 한도를 자동으로 높일 수 있습니다.";
+"provider.outputTokenRange" = "출력 한도는 %@~%@ 사이의 정수로 입력하세요.";
+"provider.followProvider" = "제공자 기본값 사용";
 "provider.thinkingBudget" = "사고 예산: %d";
 "provider.thinkingBudgetFooter" = "확장 사고/추론의 토큰 예산입니다. max_tokens는 이 값보다 크도록 자동 조정됩니다.";
-"provider.parameters" = "매개변수";
+"provider.parameters" = "기본 매개변수";
 "provider.supportsVision" = "비전 지원";
 "provider.supportsVisionFooter" = "이 모델이 이미지 입력을 지원하는 경우 활성화하세요 (예: GPT-4o, Claude 3.5 Sonnet)";
 "provider.supportsVideoInput" = "동영상 입력 지원";
@@ -443,10 +471,8 @@
 "provider.thinkingLevelMaxSuffix" = "Opus 4.5+ / Sonnet 4.6+ / DeepSeek v4";
 "provider.thinkingLevelXHighSuffixOpenAI" = "DeepSeek v4 (그 외는 High)";
 "provider.thinkingLevelMaxSuffixOpenAI" = "DeepSeek v4 (그 외는 High)";
-"provider.perModelMaxTokens" = "최대 토큰 수 재정의";
 "provider.temperature" = "온도: %.2f";
-"provider.perModelTemperature" = "온도 재정의";
-"provider.parametersFooter" = "모든 모델의 기본값입니다. 위의 '활성화된 모델' 섹션에서 모델별로 재정의할 수 있습니다.";
+"provider.parametersFooter" = "아래에서 모델을 펼쳐 입력 예산, 출력 한도, 온도를 개별 설정할 수 있습니다.";
 "provider.providerType" = "제공자 유형";
 "provider.providerType.llm" = "LLM (채팅)";
 "provider.providerType.image" = "이미지 생성 (실험적)";
@@ -475,7 +501,7 @@
 "provider.modelsDev.selectAll" = "모두 선택";
 "provider.modelsDev.deselectAll" = "선택 해제";
 "provider.modelsDev.noEndpoint" = "수동 설정";
-"provider.modelsDev.importFooter" = "엔드포인트와 프로토콜은 Models.dev에서 자동으로 채워집니다. 가져온 후 API 키를 추가하세요.";
+"provider.modelsDev.importFooter" = "가져올 때 엔드포인트와 프로토콜이 채워지고 기존 모델의 설정은 유지됩니다. 가져온 후 API 키를 추가하세요.";
 
 // MARK: - Skills
 "skills.title" = "스킬";

@@ -19,6 +19,156 @@ struct ProviderModel: Identifiable, Hashable {
     }
 }
 
+/// Edit the effective rows in place. A value is pinned only after the user
+/// picks one, so a provider change still flows through untouched fields.
+struct AgentRequestEditor: View {
+    let agent: Agent
+    let provider: LLMProvider
+    let settings: ModelRequestSettings
+    @Environment(\.modelContext) private var modelContext
+    @State private var editingTemperature = false
+
+    var body: some View {
+        let baseline = ModelRequestSettings(provider: provider, model: settings.model,
+                                            overrides: .init(thinking: agent.thinkingLevelOverride))
+        TokenCountRow(kind: .input, value: agent.inputBudgetOverride, defaultValue: baseline.inputBudget,
+                      followLabel: L10n.Request.followModel, note: settings.inputSource.label) { count in
+            agent.inputBudgetOverride = count
+            save()
+        }
+        .accessibilityIdentifier(AccessibilityID.AgentList.inputBudget)
+
+        TokenCountRow(kind: .output, value: agent.outputLimitOverride, defaultValue: baseline.configuredOutput,
+                      followLabel: L10n.Request.followModel, effectiveValue: settings.outputLimit,
+                      note: settings.outputDetail) { count in
+            agent.outputLimitOverride = count
+            save()
+        }
+        .accessibilityIdentifier(AccessibilityID.AgentList.outputLimit)
+
+        Button {
+            editingTemperature = true
+        } label: {
+            ModelParameterLabel(title: L10n.Request.temperature, value: settings.temperatureText,
+                                detail: settings.temperatureDetail, inherited: agent.temperatureOverride == .inherit)
+                .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(AccessibilityID.AgentList.temperature)
+        .sheet(isPresented: $editingTemperature) {
+            AgentTemperatureEditor(provider: provider, baseline: baseline, overrides: agent.requestOverrides) { choice in
+                agent.temperatureOverride = choice
+                save()
+                editingTemperature = false
+            }
+        }
+
+        Menu {
+            Picker(L10n.ModelConfig.thinkingLevel, selection: Binding(
+                get: { agent.thinkingLevelOverride },
+                set: {
+                    agent.thinkingLevelOverride = $0
+                    save()
+                }
+            )) {
+                Text(L10n.Request.followModel).tag(nil as ThinkingLevel?)
+                ForEach(ThinkingLevel.allCases, id: \.self) { level in
+                    Text(level.displayName).tag(Optional(level))
+                }
+            }
+        } label: {
+            ModelParameterLabel(title: L10n.ModelConfig.thinkingLevel, value: settings.thinkingValue,
+                                detail: settings.thinkingDetail, inherited: agent.thinkingLevelOverride == nil,
+                                icon: "chevron.up.chevron.down")
+                .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(AccessibilityID.AgentList.thinkingLevel)
+    }
+
+    private func save() {
+        agent.updatedAt = Date()
+        try? modelContext.save()
+    }
+}
+
+private struct AgentTemperatureEditor: View {
+    let provider: LLMProvider
+    let baseline: ModelRequestSettings
+    let overrides: AgentRequestOverrides
+    let apply: (AgentRequestOverrides.Temperature) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var draft: Double?
+
+    private var value: Double {
+        if let draft { return draft }
+        if case let .value(value) = overrides.temperature { return value }
+        return baseline.capabilities.temperature ?? provider.temperature
+    }
+
+    var body: some View {
+        let preview = ModelRequestSettings(provider: provider, model: baseline.model,
+                                           overrides: .init(temperature: .value(value), thinking: overrides.thinking))
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    VStack(spacing: 4) {
+                        Text(L10n.Request.custom).font(.footnote).foregroundStyle(.secondary)
+                        Text(value, format: .number.precision(.fractionLength(2)))
+                            .font(.largeTitle.monospacedDigit().weight(.medium))
+                    }
+                    Slider(value: Binding(get: { value }, set: { draft = $0 }), in: 0...2, step: 0.05) {
+                        Text(L10n.Request.temperature)
+                    } minimumValueLabel: { Text("0") } maximumValueLabel: { Text("2") }
+                    .accessibilityIdentifier(AccessibilityID.AgentList.temperatureSlider)
+                    if preview.temperatureSource != .agent {
+                        LabeledContent(preview.temperatureSource.label, value: preview.temperatureText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Divider()
+                    option(.inherit, title: L10n.Request.followModel)
+                        .accessibilityIdentifier(AccessibilityID.AgentList.followTemperature)
+                    option(.omit, title: L10n.Request.omit)
+                        .accessibilityIdentifier(AccessibilityID.AgentList.omitTemperature)
+                }
+                .padding(20)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .navigationTitle(L10n.Request.temperature)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.Common.cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.Request.applyValue) { apply(.value(value)) }
+                        .accessibilityIdentifier(AccessibilityID.AgentList.applyTemperature)
+                }
+            }
+        }
+        .presentationDetents(typeSize > .large ? [.large] : [.height(380)])
+    }
+
+    private func option(_ choice: AgentRequestOverrides.Temperature, title: String) -> some View {
+        let selected = draft == nil && overrides.temperature == choice
+        return Button { apply(choice) } label: {
+            HStack {
+                Text(title)
+                if selected { Image(systemName: "checkmark").font(.subheadline.weight(.semibold)) }
+                Spacer()
+                if choice == .inherit {
+                    Text(baseline.temperatureText).foregroundStyle(.secondary)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct AgentModelConfigView: View {
     @Bindable var agent: Agent
     @Environment(\.modelContext) private var modelContext
@@ -92,14 +242,13 @@ struct AgentModelConfigView: View {
     var body: some View {
         List {
             primarySection
-            thinkingLevelSection
+            AgentRequestSettingsSection(agent: agent, isAgentEditor: true)
             fallbackSection
             subAgentSection
             imageGenerationSection
             videoGenerationSection
             modelWhitelistSection
             compressionSection
-            resolutionPreviewSection
         }
         .navigationTitle(L10n.ModelConfig.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -120,6 +269,7 @@ struct AgentModelConfigView: View {
                 Text(L10n.ModelConfig.globalDefault).tag("" as String)
                 groupedPickerOptions(llmProviderModels)
             }
+            .accessibilityHint(L10n.ModelConfig.primaryModelFooter)
             if isPrimaryBlockedByWhitelist {
                 whitelistWarningRow(
                     icon: "exclamationmark.triangle.fill",
@@ -127,10 +277,6 @@ struct AgentModelConfigView: View {
                     text: L10n.ModelConfig.whitelistMissingPrimary
                 )
             }
-        } header: {
-            Text(L10n.ModelConfig.primaryModel)
-        } footer: {
-            Text(L10n.ModelConfig.primaryModelFooter)
         }
     }
 
@@ -164,62 +310,6 @@ struct AgentModelConfigView: View {
                         }
                     }
                 }
-                agent.updatedAt = Date()
-                try? modelContext.save()
-            }
-        )
-    }
-
-    // MARK: - Thinking level override
-
-    @ViewBuilder
-    private var thinkingLevelSection: some View {
-        // Agent overrides are model-agnostic (the model is chosen at chat
-        // time and may even fall back). We always show all six levels and
-        // rely on the runtime adapters to clamp `xhigh`/`max` when the
-        // resolved primary model can't honour them. The xhigh/max rows
-        // carry a localized suffix so the user understands when they may
-        // clamp.
-        let primaryStyle: APIStyle = primaryProviderForOverride()?.apiStyle ?? .anthropic
-        Section {
-            Picker(L10n.ModelConfig.thinkingLevel, selection: thinkingLevelBinding) {
-                Text(L10n.ModelConfig.thinkingLevelUseModelDefault).tag("" as String)
-                ForEach(ThinkingLevel.allCases, id: \.self) { level in
-                    if let req = level.modelRequirement(for: primaryStyle) {
-                        HStack(spacing: 4) {
-                            Text(level.displayName)
-                            Text(req)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .tag(level.rawValue)
-                    } else {
-                        Text(level.displayName).tag(level.rawValue)
-                    }
-                }
-            }
-        } header: {
-            Text(L10n.ModelConfig.thinkingLevel)
-        } footer: {
-            Text(L10n.ModelConfig.thinkingLevelFooter)
-        }
-    }
-
-    /// The provider whose dialect is used to phrase the requirement
-    /// suffixes ("Opus 4.7 / DeepSeek v4" vs "DeepSeek v4 (else High)").
-    private func primaryProviderForOverride() -> LLMProvider? {
-        if let pid = agent.primaryProviderId,
-           let provider = allProviders.first(where: { $0.id == pid }) {
-            return provider
-        }
-        return allProviders.first(where: { $0.isDefault }) ?? allProviders.first
-    }
-
-    private var thinkingLevelBinding: Binding<String> {
-        Binding(
-            get: { agent.thinkingLevelOverride?.rawValue ?? "" },
-            set: { newValue in
-                agent.thinkingLevelOverride = newValue.isEmpty ? nil : ThinkingLevel(rawValue: newValue)
                 agent.updatedAt = Date()
                 try? modelContext.save()
             }
@@ -715,290 +805,21 @@ struct AgentModelConfigView: View {
 
     // MARK: - Compression
 
-    private static let thresholdPresets: [(label: String, value: Int)] = [
-        ("4k", 4_000),
-        ("8k", 8_000),
-        ("16k", 16_000),
-        ("24k", 24_000),
-        ("32k", 32_000),
-        ("64k", 64_000),
-        ("128k", 128_000),
-        ("200k", 200_000),
-        ("500k", 500_000),
-        ("1M", 1_000_000),
-    ]
-
-    @State private var customThresholdText: String = ""
-    @State private var showCustomInput: Bool = false
-
-    @ViewBuilder
     private var compressionSection: some View {
         Section {
-            HStack {
-                Text(L10n.ModelConfig.compressionThreshold)
-                Spacer()
-                Text(agent.compressionThreshold > 0
-                     ? Self.formatTokenCount(agent.compressionThreshold)
-                     : L10n.ModelConfig.defaultThreshold(ContextManager.compressionThreshold))
-                    .foregroundStyle(.secondary)
+            TokenCountRow(kind: .compression,
+                          value: agent.compressionThreshold > 0 ? agent.compressionThreshold : nil,
+                          defaultValue: ContextManager.compressionThreshold,
+                          note: agent.compressionThreshold > 0 ? L10n.Request.agent : L10n.Request.app) { count in
+                agent.compressionThreshold = count ?? 0
+                agent.updatedAt = Date()
+                try? modelContext.save()
             }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Self.thresholdPresets, id: \.value) { preset in
-                        let isSelected = agent.compressionThreshold == preset.value
-                        Button {
-                            agent.compressionThreshold = preset.value
-                            agent.updatedAt = Date()
-                            try? modelContext.save()
-                        } label: {
-                            Text(preset.label)
-                                .font(.caption.weight(isSelected ? .bold : .regular))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(isSelected ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
-                                .foregroundStyle(isSelected ? Color.accentColor : .primary)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    let isCustom = agent.compressionThreshold > 0
-                        && !Self.thresholdPresets.contains(where: { $0.value == agent.compressionThreshold })
-                    Button {
-                        customThresholdText = agent.compressionThreshold > 0
-                            ? "\(agent.compressionThreshold)" : ""
-                        showCustomInput = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "pencil")
-                                .font(.caption2)
-                            if isCustom {
-                                Text(Self.formatTokenCount(agent.compressionThreshold))
-                                    .font(.caption.weight(.bold))
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(isCustom ? Color.accentColor.opacity(0.15) : Color(.systemGray6))
-                        .foregroundStyle(isCustom ? Color.accentColor : .primary)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            if agent.compressionThreshold > 0 {
-                Button(L10n.ModelConfig.resetDefault) {
-                    agent.compressionThreshold = 0
-                    agent.updatedAt = Date()
-                    try? modelContext.save()
-                }
-                .font(.caption)
-            }
+            .accessibilityIdentifier(AccessibilityID.Settings.compressionThreshold)
         } header: {
             Text(L10n.ModelConfig.contextCompression)
         } footer: {
             Text(L10n.ModelConfig.compressionFooter)
-        }
-        .alert(L10n.ModelConfig.compressionThreshold, isPresented: $showCustomInput) {
-            TextField("tokens", text: $customThresholdText)
-                .keyboardType(.numberPad)
-            Button(L10n.Common.save) {
-                if let value = Int(customThresholdText.trimmingCharacters(in: .whitespaces)),
-                   value >= 1000 {
-                    agent.compressionThreshold = value
-                    agent.updatedAt = Date()
-                    try? modelContext.save()
-                }
-            }
-            Button(L10n.Common.cancel, role: .cancel) {}
-        }
-    }
-
-    private static func formatTokenCount(_ n: Int) -> String {
-        if n >= 1_000_000 {
-            let v = Double(n) / 1_000_000.0
-            return v.truncatingRemainder(dividingBy: 1) == 0
-                ? "\(Int(v))M" : String(format: "%.1fM", v)
-        } else if n >= 1_000 {
-            let v = Double(n) / 1_000.0
-            return v.truncatingRemainder(dividingBy: 1) == 0
-                ? "\(Int(v))k" : String(format: "%.1fk", v)
-        }
-        return "\(n)"
-    }
-
-    // MARK: - Preview
-
-    @ViewBuilder
-    private var resolutionPreviewSection: some View {
-        Section {
-            let router = ModelRouter(modelContext: modelContext)
-            let chain = router.resolveProviderChainWithModels(for: agent)
-
-            if chain.isEmpty {
-                if !agent.allowedModelIds.isEmpty {
-                    Text(L10n.ChatError.whitelistBlocked)
-                        .foregroundStyle(.red)
-                } else {
-                    Text(L10n.ModelConfig.noModels)
-                        .foregroundStyle(.red)
-                }
-            } else {
-                ForEach(Array(chain.enumerated()), id: \.offset) { index, entry in
-                    let effectiveModel = entry.modelName ?? entry.provider.modelName
-                    let isOverride = entry.modelName != nil && entry.modelName != entry.provider.modelName
-                    let caps = entry.provider.capabilities(for: effectiveModel)
-
-                    HStack(spacing: 10) {
-                        ZStack {
-                            Circle()
-                                .fill(index == 0 ? Color.yellow.opacity(0.2) : Color.secondary.opacity(0.1))
-                                .frame(width: 28, height: 28)
-                            if index == 0 {
-                                Image(systemName: "star.fill")
-                                    .foregroundStyle(.yellow)
-                                    .font(.system(size: 12))
-                            } else {
-                                Text("\(index + 1)")
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(effectiveModel)
-                                .font(.subheadline.bold())
-                            HStack(spacing: 4) {
-                                Text(entry.provider.name)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                if isOverride {
-                                    Text(L10n.ModelConfig.override)
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
-                                }
-                            }
-                            if !caps.supportsToolUse {
-                                Text(L10n.ModelConfig.noToolUse(effectiveModel))
-                                    .font(.caption2)
-                                    .foregroundStyle(.orange)
-                            }
-                            let resolvedLevel = agent.thinkingLevelOverride ?? caps.thinkingLevel
-                            if resolvedLevel.isEnabled {
-                                let support = EffortLevelSupport.forModel(
-                                    effectiveModel,
-                                    apiStyle: entry.provider.apiStyle
-                                )
-                                let wouldClamp =
-                                    (resolvedLevel == .xhigh && !support.supportsXHigh) ||
-                                    (resolvedLevel == .max && !support.supportsMax)
-                                HStack(spacing: 2) {
-                                    Image(systemName: "brain")
-                                        .font(.system(size: 9))
-                                    Text(resolvedLevel.displayName)
-                                        .font(.caption2)
-                                    if agent.thinkingLevelOverride != nil {
-                                        Text("(\(L10n.ModelConfig.override))")
-                                            .font(.caption2)
-                                    }
-                                    if wouldClamp {
-                                        Image(systemName: "exclamationmark.triangle.fill")
-                                            .font(.system(size: 9))
-                                            .foregroundStyle(.orange)
-                                            .help("Clamps to high on this model.")
-                                    }
-                                }
-                                .foregroundStyle(.purple)
-                            }
-                        }
-
-                        Spacer()
-
-                        if index == 0 {
-                            Text(L10n.ModelConfig.primary)
-                                .font(.caption2)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(.blue))
-                        } else {
-                            Text(L10n.ModelConfig.fallback)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().stroke(.secondary.opacity(0.3)))
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-
-            // Sub-agent preview: resolve what a sub-agent would actually use
-            let subProviderInfo: (provider: LLMProvider, modelName: String)? = {
-                if let subId = agent.subAgentProviderId,
-                   let p = allProviders.first(where: { $0.id == subId }) {
-                    return (p, agent.subAgentModelNameOverride ?? p.modelName)
-                }
-                // "Inherit from primary" — same as primary in the chain above
-                if let primary = chain.first {
-                    return (primary.provider, primary.modelName ?? primary.provider.modelName)
-                }
-                return nil
-            }()
-            let isSubAgentInWhitelist: Bool = {
-                guard hasWhitelist, let info = subProviderInfo else { return true }
-                return whitelistSet.contains("\(info.provider.id.uuidString):\(info.modelName)")
-            }()
-            if let info = subProviderInfo {
-                let isInherited = agent.subAgentProviderId == nil
-                let blocked = !isSubAgentInWhitelist
-                Divider()
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .fill(blocked ? Color.red.opacity(0.15) : Color.orange.opacity(0.15))
-                            .frame(width: 28, height: 28)
-                        Image(systemName: blocked ? "xmark" : "person.2")
-                            .font(.system(size: 11))
-                            .foregroundStyle(blocked ? .red : .orange)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(info.modelName)
-                            .font(.subheadline.bold())
-                            .foregroundStyle(blocked ? .red : .primary)
-                        HStack(spacing: 4) {
-                            Text("\(info.provider.name) · Sub-Agent")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if isInherited && !blocked {
-                                Text("= Primary")
-                                    .font(.caption2)
-                                    .foregroundStyle(.blue.opacity(0.7))
-                            }
-                        }
-                        if blocked {
-                            Text(L10n.ModelConfig.whitelistMissingSubAgent)
-                                .font(.caption2)
-                                .foregroundStyle(.red)
-                        }
-                    }
-                    Spacer()
-                    Text(L10n.ModelConfig.subAgent)
-                        .font(.caption2)
-                        .foregroundStyle(blocked ? .red : .orange)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().stroke(blocked ? .red.opacity(0.4) : .orange.opacity(0.4)))
-                }
-                .padding(.vertical, 2)
-            }
-        } header: {
-            Text(L10n.ModelConfig.resolutionOrder)
-        } footer: {
-            Text(L10n.ModelConfig.resolutionFooter)
         }
     }
 }

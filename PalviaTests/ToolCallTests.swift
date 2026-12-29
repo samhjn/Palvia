@@ -1190,14 +1190,12 @@ final class AnthropicEffortRequestTests: XCTestCase {
     }
 
     private func encodeBody(model: String, level: ThinkingLevel, maxTokens: Int = 4096) throws -> [String: Any] {
-        let request = try makeAdapter().buildChatRequest(
-            model: model,
+        let request = try makeAdapter().buildRequest(
+            settings: ModelRequestSettings(model: model, apiStyle: .anthropic, capabilities: .default,
+                                           providerOutput: maxTokens, providerTemperature: 0.7, overrides: .init(thinking: level)),
             messages: [.user("Hi")],
             tools: nil,
-            maxTokens: maxTokens,
-            temperature: 0.7,
-            capabilities: .default,
-            thinkingLevel: level
+            stream: false
         )
         let body = try XCTUnwrap(request.httpBody)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
@@ -1212,7 +1210,7 @@ final class AnthropicEffortRequestTests: XCTestCase {
         XCTAssertNil(thinking["budget_tokens"])
         let cfg = try XCTUnwrap(dict["output_config"] as? [String: Any])
         XCTAssertEqual(cfg["effort"] as? String, "high")
-        XCTAssertEqual(dict["temperature"] as? Double, 1.0, "thinking on requires temp == 1.0")
+        XCTAssertNil(dict["temperature"], "Opus 4.7 does not accept configurable temperature")
     }
 
     // xhigh on Opus 4.7 passes through verbatim and bumps max_tokens to 64k.
@@ -1288,14 +1286,12 @@ final class OpenAIDeepSeekEffortTests: XCTestCase {
     }
 
     private func encodeBody(model: String, level: ThinkingLevel) throws -> [String: Any] {
-        let request = try makeAdapter().buildChatRequest(
-            model: model,
+        let request = try makeAdapter().buildRequest(
+            settings: ModelRequestSettings(model: model, apiStyle: .openAI, capabilities: .default,
+                                           providerOutput: 1024, providerTemperature: 0.7, overrides: .init(thinking: level)),
             messages: [.user("Hi")],
             tools: nil,
-            maxTokens: 1024,
-            temperature: 0.7,
-            capabilities: .default,
-            thinkingLevel: level
+            stream: false
         )
         let body = try XCTUnwrap(request.httpBody)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
@@ -1572,6 +1568,67 @@ final class LLMUsageTests: XCTestCase {
 // MARK: - Interrupted Tool-Call History Repair
 
 final class InterruptedToolCallHistoryTests: XCTestCase {
+
+    @MainActor
+    private func toolSession(resultCount: Int) throws -> Session {
+        let session = Session(title: "Budget")
+        let calls = (1...resultCount).map { LLMToolCall(id: "call_\($0)", name: "read", arguments: "{}") }
+        var history = [
+            Message(role: .user, content: "Read these", tokenEstimate: 100),
+            Message(role: .assistant, toolCallsData: try JSONEncoder().encode(calls), tokenEstimate: 200)
+        ]
+        for call in calls {
+            history.append(Message(role: .tool, content: "result \(call.id)", toolCallId: call.id,
+                                   name: "read", tokenEstimate: 3_400))
+        }
+        for (index, message) in history.enumerated() {
+            message.timestamp = Date(timeIntervalSince1970: Double(index))
+        }
+        session.messages = history
+        return session
+    }
+
+    @MainActor
+    func testBudgetThatFitsOnlyResultKeepsQuestionAndCall() throws {
+        let session = try toolSession(resultCount: 1)
+        let settings = ModelRequestSettings(model: "small", apiStyle: .openAI, capabilities: .default,
+                                            providerInput: 3_500, providerOutput: 512, providerTemperature: 0)
+        let window = ChatViewModel.prepareContext(for: settings, session: session, systemPrompt: "system").messages
+        XCTAssertEqual(window.map(\.role), [.system, .user, .assistant, .tool])
+        XCTAssertEqual(window.first { $0.role == .user }?.content, "Read these")
+        XCTAssertEqual(window.first { $0.role == .assistant }?.toolCalls?.first?.id, "call_1")
+        XCTAssertEqual(window.last?.content, "result call_1")
+    }
+
+    @MainActor
+    func testParallelToolResultsSurviveExhaustedBudgetAndLegacyCompressionCut() throws {
+        let session = try toolSession(resultCount: 3)
+        let history = session.sortedMessages
+        // Retaining the last three messages would otherwise split this batch.
+        XCTAssertEqual(ContextManager.startOfToolExchange(in: history, at: history.count - 3), 1)
+        for cut in [0, 2, 3, 4] {
+            session.compressedUpToIndex = cut
+            session.compressedContext = cut == 0 ? nil : "summary"
+            let window = ContextManager(maxContextTokens: 1).buildContextWindow(session: session, systemPrompt: "system")
+            XCTAssertEqual(window.map(\.role), [.system, .user, .assistant, .tool, .tool, .tool])
+            XCTAssertEqual(window.compactMap(\.toolCallId), ["call_1", "call_2", "call_3"])
+            XCTAssertEqual(window.filter { $0.role == .tool }.compactMap(\.content),
+                           ["result call_1", "result call_2", "result call_3"])
+            XCTAssertEqual(session.compressedUpToIndex, cut)
+            XCTAssertEqual(session.messages.count, 5)
+        }
+    }
+
+    @MainActor
+    func testOlderToolExchangeIsDroppedAsAUnitWhenOnlyItsResultsFit() throws {
+        let session = try toolSession(resultCount: 2)
+        let next = Message(role: .user, content: "Next", tokenEstimate: 100)
+        next.timestamp = Date(timeIntervalSince1970: 10)
+        session.messages.append(next)
+        let window = ContextManager(maxContextTokens: 7_000).buildContextWindow(session: session, systemPrompt: "system")
+        XCTAssertEqual(window.map(\.role), [.system, .user])
+        XCTAssertEqual(window.last?.content, "Next")
+    }
 
     func testDanglingToolCallGetsSyntheticResultBeforeNextUserMessage() {
         let call = LLMToolCall(id: "call_1", name: "file_read", arguments: "{}")

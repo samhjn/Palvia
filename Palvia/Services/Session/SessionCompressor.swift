@@ -41,7 +41,9 @@ final class SessionCompressor {
             return nil
         }
 
-        let endIdx = totalMessages - 3
+        // Keep at least three recent messages, including the entire exchange
+        // if that boundary lands inside a batch of tool results.
+        let endIdx = ContextManager.startOfToolExchange(in: sorted, at: totalMessages - 3)
         guard endIdx > startIdx else {
             print("\(tag) Skip: endIdx(\(endIdx)) <= startIdx(\(startIdx))")
             return nil

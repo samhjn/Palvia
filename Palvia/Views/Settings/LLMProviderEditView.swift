@@ -10,7 +10,8 @@ struct LLMProviderEditView: View {
     @State private var endpoint: String = "https://api.openai.com/v1"
     @State private var apiKey: String = ""
     @State private var modelName: String = "gpt-5.4"
-    @State private var maxTokens: Int = 4096
+    @State private var maxContextTokens: Int?
+    @State private var maxTokens = 4_096
     @State private var temperature: Double = 0.7
     @State private var apiStyle: APIStyle = .openAI
     @State private var providerType: ProviderType = .llm
@@ -39,6 +40,10 @@ struct LLMProviderEditView: View {
 
     private var isEditing: Bool { existingProvider != nil }
 
+    private var canSave: Bool {
+        !name.isEmpty && !endpoint.isEmpty && !modelName.isEmpty
+    }
+
     /// Only show enabled models in pickers.
     private var allKnownModels: [String] {
         Array(enabledModels).sorted()
@@ -57,10 +62,12 @@ struct LLMProviderEditView: View {
                 authSection
                 connectionTestSection
                 defaultModelSection
+                if providerType == .llm {
+                    parametersSection
+                }
                 enabledModelsSection
                 if providerType == .llm {
                     remoteModelsSection
-                    parametersSection
                 }
             }
             .navigationTitle(isEditing ? L10n.Provider.editProvider : L10n.Provider.addProvider)
@@ -74,7 +81,8 @@ struct LLMProviderEditView: View {
                         save()
                         dismiss()
                     }
-                    .disabled(name.isEmpty || endpoint.isEmpty || modelName.isEmpty)
+                    .accessibilityIdentifier(AccessibilityID.Settings.saveProvider)
+                    .disabled(!canSave)
                 }
             }
             .alert(L10n.Provider.addModel, isPresented: $showAddModel) {
@@ -99,6 +107,7 @@ struct LLMProviderEditView: View {
                 endpoint = p.endpoint
                 apiKey = p.apiKey
                 modelName = p.modelName
+                maxContextTokens = p.maxContextTokens
                 maxTokens = p.maxTokens
                 temperature = p.temperature
                 apiStyle = APIStyle(rawValue: p.apiStyleRaw) ?? .openAI
@@ -402,8 +411,7 @@ struct LLMProviderEditView: View {
         .swipeActions(edge: .trailing) {
             if model != modelName {
                 Button(role: .destructive) {
-                    enabledModels.remove(model)
-                    modelCapabilities.removeValue(forKey: model)
+                    disableModel(model)
                 } label: {
                     Label(L10n.Common.disable, systemImage: "xmark")
                 }
@@ -425,8 +433,7 @@ struct LLMProviderEditView: View {
                     Label(L10n.Provider.setDefault, systemImage: "star")
                 }
                 Button(role: .destructive) {
-                    enabledModels.remove(model)
-                    modelCapabilities.removeValue(forKey: model)
+                    disableModel(model)
                 } label: {
                     Label(L10n.Common.disable, systemImage: "xmark")
                 }
@@ -536,74 +543,75 @@ struct LLMProviderEditView: View {
         .background(.purple.opacity(0.1), in: Capsule())
     }
 
-    /// Per-model maxTokens / temperature overrides (nil = use provider default).
+    private enum TemperatureMode { case provider, custom, omit }
+
+    /// Per-model overrides remain nil until the user selects a value.
     @ViewBuilder
     private func perModelParametersView(for model: String) -> some View {
         let caps = modelCapabilities[model] ?? .default
-        let hasMaxTokensOverride = caps.maxTokens != nil
-        let hasTempOverride = caps.temperature != nil
+        let settings = ModelRequestSettings(
+            model: model, apiStyle: apiStyle, capabilities: caps, providerInput: maxContextTokens,
+            providerOutput: maxTokens, providerTemperature: temperature
+        )
 
-        // Max Tokens override
-        HStack {
-            Toggle(isOn: Binding(
-                get: { hasMaxTokensOverride },
-                set: { enabled in
-                    var c = modelCapabilities[model] ?? .default
-                    c.maxTokens = enabled ? maxTokens : nil
-                    modelCapabilities[model] = c
-                }
-            )) {
-                Text(L10n.Provider.perModelMaxTokens)
-            }
+        TokenCountRow(kind: .input, value: caps.maxContextTokens,
+                      defaultValue: maxContextTokens ?? ContextManager.defaultMaxTokens, followLabel: L10n.Provider.followProvider) { count in
+            modelCapabilities[model, default: caps].maxContextTokens = count
         }
-        if hasMaxTokensOverride {
-            Stepper(
-                L10n.Provider.maxTokens(caps.maxTokens ?? maxTokens),
-                value: Binding(
-                    get: { caps.maxTokens ?? maxTokens },
-                    set: { newVal in
-                        var c = modelCapabilities[model] ?? .default
-                        c.maxTokens = newVal
-                        modelCapabilities[model] = c
-                    }
-                ),
-                in: 256...128000,
-                step: 256
+        .accessibilityIdentifier(AccessibilityID.Settings.modelInputTokenBudget)
+        TokenCountRow(kind: .output, value: caps.maxTokens, defaultValue: maxTokens, followLabel: L10n.Provider.followProvider) { count in
+            modelCapabilities[model, default: caps].maxTokens = count
+        }
+        .accessibilityIdentifier(AccessibilityID.Settings.modelOutputTokenLimit)
+
+        if settings.temperatureSource == .unsupported || settings.temperatureSource == .catalog {
+            LabeledContent {
+                Text(L10n.Request.omitted)
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(L10n.Request.temperature)
+                    Text(settings.temperatureSource.label).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            let selection = Binding<TemperatureMode>(
+                get: { caps.omitTemperature ? .omit : (caps.temperature == nil ? .provider : .custom) },
+                set: { mode in
+                    var updated = caps
+                    updated.omitTemperature = mode == .omit
+                    if mode == .provider { updated.temperature = nil }
+                    if mode == .custom { updated.temperature = caps.temperature ?? temperature }
+                    modelCapabilities[model] = updated
+                }
             )
+            Picker(L10n.Request.temperature, selection: selection) {
+                Text(L10n.Provider.followProvider).tag(TemperatureMode.provider)
+                Text(L10n.Request.custom).tag(TemperatureMode.custom)
+                Text(L10n.Request.omit).tag(TemperatureMode.omit)
+                    .accessibilityIdentifier(AccessibilityID.Settings.omitTemperature)
+            }
+            .accessibilityIdentifier(AccessibilityID.Settings.temperatureMode)
+            if selection.wrappedValue == .custom {
+                HStack {
+                    Text((caps.temperature ?? temperature).formatted(.number.precision(.fractionLength(2))))
+                        .monospacedDigit()
+                    Slider(value: Binding(
+                        get: { modelCapabilities[model]?.temperature ?? temperature },
+                        set: { modelCapabilities[model, default: caps].temperature = $0 }
+                    ), in: 0...2, step: 0.05)
+                    .accessibilityLabel(L10n.Request.temperature)
+                }
+            }
+            if settings.temperatureSource == .thinking {
+                LabeledContent(L10n.Request.thinking, value: settings.temperatureText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
 
-        // Temperature override
-        HStack {
-            Toggle(isOn: Binding(
-                get: { hasTempOverride },
-                set: { enabled in
-                    var c = modelCapabilities[model] ?? .default
-                    c.temperature = enabled ? temperature : nil
-                    modelCapabilities[model] = c
-                }
-            )) {
-                Text(L10n.Provider.perModelTemperature)
-            }
-        }
-        if hasTempOverride {
-            HStack {
-                Text("\(caps.temperature ?? temperature, specifier: "%.2f")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, alignment: .trailing)
-                Slider(
-                    value: Binding(
-                        get: { caps.temperature ?? temperature },
-                        set: { newVal in
-                            var c = modelCapabilities[model] ?? .default
-                            c.temperature = newVal
-                            modelCapabilities[model] = c
-                        }
-                    ),
-                    in: 0...2,
-                    step: 0.05
-                )
-            }
+        DisclosureGroup(L10n.Request.title) {
+            ModelRequestSettingsView(settings: settings)
+            Text(L10n.Request.beforeAgent).font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -674,13 +682,18 @@ struct LLMProviderEditView: View {
         }
     }
 
-    private var anyModelHasThinking: Bool {
-        modelCapabilities.values.contains { $0.thinkingLevel.isEnabled }
-    }
-
     private var parametersSection: some View {
         Section {
-            Stepper(L10n.Provider.maxTokens(maxTokens), value: $maxTokens, in: 256...128000, step: 256)
+            TokenCountRow(kind: .input, value: maxContextTokens, defaultValue: ContextManager.defaultMaxTokens,
+                          note: L10n.Provider.inputContextNote) { count in
+                maxContextTokens = count
+            }
+            .accessibilityIdentifier(AccessibilityID.Settings.inputTokenBudget)
+            TokenCountRow(kind: .output, value: maxTokens, defaultValue: 4_096,
+                          note: L10n.Provider.outputTokenNote) { count in
+                maxTokens = count ?? 4_096
+            }
+            .accessibilityIdentifier(AccessibilityID.Settings.outputTokenLimit)
             HStack {
                 Text(L10n.Provider.temperature(temperature))
                 Slider(value: $temperature, in: 0...2, step: 0.05)
@@ -688,6 +701,9 @@ struct LLMProviderEditView: View {
         } header: {
             Text(L10n.Provider.parameters)
         } footer: {
+            if apiStyle == .anthropic {
+                Text(L10n.Provider.thinkingOutputNote)
+            }
             Text(L10n.Provider.parametersFooter)
         }
     }
@@ -912,6 +928,11 @@ struct LLMProviderEditView: View {
         }
     }
 
+    private func disableModel(_ model: String) {
+        enabledModels.remove(model)
+        modelCapabilities[model] = nil
+    }
+
     /// Apply a provider imported from the Models.dev catalog. Fills in name
     /// (only when blank, to respect a name the user already typed), endpoint,
     /// and API protocol, then enables each selected model with its catalog-
@@ -927,7 +948,14 @@ struct LLMProviderEditView: View {
 
         for (model, caps) in result.models {
             enabledModels.insert(model)
-            modelCapabilities[model] = caps
+            // The add form preselects an inferred model before the first import.
+            // Preserve existing models and manual changes, including explicit Off.
+            let isNewDefault = !isEditing && modelCapabilities[model] == ModelCapabilities.inferred(from: model)
+            if modelCapabilities[model] == nil || isNewDefault {
+                modelCapabilities[model] = caps
+            } else {
+                modelCapabilities[model]?.refreshCatalog(from: caps)
+            }
         }
         if !result.defaultModel.isEmpty {
             modelName = result.defaultModel
@@ -952,6 +980,7 @@ struct LLMProviderEditView: View {
             p.endpoint = endpoint
             p.apiKey = apiKey
             p.modelName = modelName
+            p.maxContextTokens = maxContextTokens
             p.maxTokens = maxTokens
             p.temperature = temperature
             // Write raw stored properties directly (not through computed setters)
@@ -970,6 +999,7 @@ struct LLMProviderEditView: View {
                 modelName: modelName,
                 isDefault: viewModel.providers.isEmpty,
                 maxTokens: maxTokens,
+                maxContextTokens: maxContextTokens,
                 temperature: temperature
             )
             // Write raw stored properties directly
