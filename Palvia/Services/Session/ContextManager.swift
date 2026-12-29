@@ -36,7 +36,10 @@ final class ContextManager {
         var availableTokens = maxContextTokens - systemTokens
 
         let sorted = allSorted.filter { $0.role != .system }
-        let uncompressedNonSystem = allSorted.dropFirst(effectiveCompressedCount).filter { $0.role != .system }
+        // Older summaries could leave the first retained result without its call.
+        // Restore just that exchange without changing the saved summary boundary.
+        let historyStart = Self.startOfToolExchange(in: allSorted, at: effectiveCompressedCount)
+        let uncompressedNonSystem = allSorted.dropFirst(historyStart).filter { $0.role != .system }
 
         var anchoredIds = Set<UUID>()
 
@@ -54,7 +57,6 @@ final class ContextManager {
 
         let recentMessages = selectRecentMessages(
             from: uncompressedNonSystem,
-            startingAfterIndex: 0,
             maxTokens: availableTokens
         )
 
@@ -267,28 +269,40 @@ final class ContextManager {
         return total
     }
 
-    private func selectRecentMessages(
-        from messages: [Message],
-        startingAfterIndex: Int,
-        maxTokens: Int
-    ) -> [Message] {
-        let eligible = Array(messages.dropFirst(startingAfterIndex))
+    /// A single assistant message can request several tools. A cut anywhere
+    /// in their consecutive results must keep the call and all siblings together.
+    static func startOfToolExchange(in messages: [Message], at index: Int) -> Int {
+        guard messages.indices.contains(index), messages[index].role == .tool else { return index }
+        var start = index
+        while start > 0 && messages[start - 1].role == .tool { start -= 1 }
+        if start > 0, messages[start - 1].role == .assistant, messages[start - 1].toolCallsData != nil {
+            return start - 1
+        }
+        return start
+    }
 
-        var selected: [Message] = []
-        var tokenCount = 0
-
-        for message in eligible.reversed() {
-            let tokens = message.tokenEstimate > 0
-                ? message.tokenEstimate
-                : TokenEstimator.estimateMessage(message)
-            if tokenCount + tokens > maxTokens && !selected.isEmpty {
-                break
+    private func selectRecentMessages(from messages: [Message], maxTokens: Int) -> [Message] {
+        var start = messages.endIndex
+        var remaining = maxTokens
+        while start > 0 {
+            let candidate = Self.startOfToolExchange(in: messages, at: start - 1)
+            let cost = messages[candidate..<start].reduce(0) { total, message in
+                total + (message.tokenEstimate > 0 ? message.tokenEstimate : TokenEstimator.estimateMessage(message))
             }
-            selected.insert(message, at: 0)
-            tokenCount += tokens
+            // The newest message or tool exchange is required even when it
+            // exceeds the local estimate. Older exchanges must fit in full.
+            if cost > remaining && start != messages.endIndex { break }
+            remaining -= cost
+            start = candidate
         }
 
-        return selected
+        // A continuation needs the question that led to the tool call. Avoid
+        // pulling every intermediate round back into an already full window.
+        if messages.last?.role == .tool,
+           let question = messages.lastIndex(where: { $0.role == .user }), question < start {
+            return [messages[question]] + Array(messages[start...])
+        }
+        return Array(messages[start...])
     }
 
     /// Enforce the tool-call/result invariant required by strict providers.

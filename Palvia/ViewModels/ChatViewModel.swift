@@ -991,9 +991,6 @@ final class ChatViewModel {
                 return messages
             }
 
-            let supportsVision = router.primaryModelCapabilities(for: agent).supportsVision
-            let toolDefs = ToolDefinitions.tools(for: agent, supportsVision: supportsVision)
-
             var fullContent = continuation?.content ?? ""
             var fullThinking = continuation?.thinking ?? ""
             var thinkingSignature: String? = continuation?.thinkingSignature
@@ -1009,10 +1006,9 @@ final class ChatViewModel {
                 Self.streamingRelays[session.id]?.send(content: fullContent, thinking: fullThinking)
             }
 
-            let (stream, providerName, settings, cancelStream) = try await router.chatCompletionStreamWithFailover(
+            let (stream, providerName, settings, toolDefs, cancelStream) = try await router.chatCompletionStreamWithFailover(
                 agent: agent,
-                messages: contextMessages(for:),
-                tools: toolDefs
+                messages: contextMessages(for:)
             )
             streamCancelAction = cancelStream
             Self.activeStreamCancels[session.id] = cancelStream
@@ -1020,7 +1016,7 @@ final class ChatViewModel {
             lastRequestSettings = settings
             TokenStatistics.recordPerTurnOverhead(
                 on: session, promptSections: promptSections, systemPrompt: systemPrompt,
-                tools: settings.capabilities.supportsToolUse ? toolDefs : []
+                tools: toolDefs
             )
 
             var lastPersistTime = Date.distantPast

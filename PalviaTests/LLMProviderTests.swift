@@ -33,6 +33,49 @@ final class TokenCountInputTests: XCTestCase {
     }
 }
 
+/// Reject the primary after checking its serialized tools. The fallback succeeds
+/// only if its own request can be parsed, in both streaming and ordinary mode.
+private final class ToolFailoverURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        do {
+            let body: Any
+            if let data = request.httpBody {
+                body = try JSONSerialization.jsonObject(with: data)
+            } else {
+                let input = try XCTUnwrap(request.httpBodyStream)
+                input.open()
+                defer { input.close() }
+                body = try JSONSerialization.jsonObject(with: input, options: [])
+            }
+            let json = try XCTUnwrap(body as? [String: Any])
+            let model = try XCTUnwrap(json["model"] as? String)
+            let tools = json["tools"] as? [[String: Any]]
+            let names = tools?.compactMap { ($0["function"] as? [String: Any])?["name"] as? String } ?? []
+            XCTAssertEqual(names.contains("browser_screenshot"), model.hasSuffix("-vision"), model)
+            XCTAssertEqual(names.contains("browser_wait"), !model.hasSuffix("-disabled"), model)
+            if model.hasSuffix("-disabled") { XCTAssertNil(json["tools"]) }
+
+            let primary = model.hasPrefix("primary-")
+            let streaming = json["stream"] as? Bool == true
+            let url = try XCTUnwrap(request.url)
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: primary ? 503 : 200,
+                                                        httpVersion: "HTTP/1.1", headerFields: nil))
+            let success = streaming ? "data: [DONE]\n\n" :
+                #"{"id":"ok","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data((primary ? "unavailable" : success).utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            XCTFail("Could not inspect the model request: \(error)")
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+}
+
 final class LLMProviderTests: XCTestCase {
 
     private var container: ModelContainer!
@@ -170,15 +213,62 @@ final class LLMProviderTests: XCTestCase {
         for streaming in [true, false] {
             attempts.removeAll()
             if streaming {
-                _ = try? await router.chatCompletionStreamWithFailover(agent: agent, messages: messages(for:), tools: nil)
+                _ = try? await router.chatCompletionStreamWithFailover(agent: agent, messages: messages(for:))
             } else {
-                _ = try? await router.chatCompletionWithFailover(agent: agent, messages: messages(for:), tools: nil)
+                _ = try? await router.chatCompletionWithFailover(agent: agent, messages: messages(for:))
             }
             XCTAssertEqual(attempts.map(\.model), ["primary", "o3-mini"])
             XCTAssertEqual(attempts.map(\.inputBudget), [9_000, 9_000])
             XCTAssertEqual(attempts.map(\.outputLimit), [3_579, 3_579])
             XCTAssertEqual(attempts.map(\.temperature), [0.35, nil])
             XCTAssertEqual(attempts.map(\.temperatureSource), [.agent, .unsupported])
+        }
+    }
+
+    @MainActor
+    func testFailoverUsesAttemptToolsForRequestsAndAccounting() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ToolFailoverURLProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let router = ModelRouter(modelContext: context, urlSession: session)
+        let provider = LLMProvider(name: "Offline", endpoint: "https://tools.invalid/v1", modelName: "primary-text")
+        let agent = Agent(name: "Tools")
+        agent.primaryProviderId = provider.id
+        agent.fallbackProviderIds = [provider.id]
+        context.insert(provider)
+        context.insert(agent)
+
+        for (primary, fallback) in [("text", "vision"), ("vision", "text"), ("vision", "disabled")] {
+            let first = "primary-" + primary
+            let second = "fallback-" + fallback
+            provider.setCapabilities(ModelCapabilities(supportsVision: primary == "vision"), for: first)
+            provider.setCapabilities(ModelCapabilities(supportsVision: fallback != "text",
+                                                       supportsToolUse: fallback != "disabled"), for: second)
+            agent.primaryModelNameOverride = first
+            agent.fallbackModelNames = [second]
+            try context.save()
+            let expected: [String] = fallback == "disabled" ? [] :
+                ToolDefinitions.tools(for: agent, supportsVision: fallback == "vision").map(\.function.name)
+            for streaming in [true, false] {
+                var attempts: [String] = []
+                func messages(for settings: ModelRequestSettings) -> [LLMChatMessage] {
+                    attempts.append(settings.model)
+                    return [.user("Hello")]
+                }
+                let sent: [LLMToolDefinition]
+                if streaming {
+                    let result = try await router.chatCompletionStreamWithFailover(agent: agent, messages: messages(for:))
+                    result.cancel()
+                    sent = result.tools
+                } else {
+                    let result = try await router.chatCompletionWithFailover(agent: agent, messages: messages(for:))
+                    sent = result.tools
+                }
+                XCTAssertEqual(attempts, [first, second])
+                XCTAssertTrue(router.failoverOccurred)
+                XCTAssertEqual(sent.map(\.function.name), expected)
+            }
         }
     }
 
@@ -211,10 +301,10 @@ final class LLMProviderTests: XCTestCase {
             return window
         }
         let expected = [["system", "latest"], ["system", "earlier", "latest"]]
-        _ = try? await router.chatCompletionStreamWithFailover(agent: agent, messages: messages(for:), tools: nil)
+        _ = try? await router.chatCompletionStreamWithFailover(agent: agent, messages: messages(for:))
         XCTAssertEqual(attempts, expected)
         attempts.removeAll()
-        _ = try? await router.chatCompletionWithFailover(agent: agent, messages: messages(for:), tools: nil)
+        _ = try? await router.chatCompletionWithFailover(agent: agent, messages: messages(for:))
         XCTAssertEqual(attempts, expected)
         XCTAssertEqual(session.messages.count, 2)
     }
